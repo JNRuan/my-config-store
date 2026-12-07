@@ -42,7 +42,11 @@ These breaks earn a test:
   checkout, a quantity one past the stock limit, a repeated payment request,
   or a malformed ID a regex must reject. An input that types, a parser, or
   earlier validation already rejects earns no test.
-- a regression: the bug this change fixes, so it cannot return;
+- a regression: a behaviour the bug broke, when that break clears the bar
+  above. Drive the input that triggered the bug through the public interface
+  and assert the outcome the caller should have seen. A fix that only adds or
+  changes data, such as an event type in a list, a config entry, or a
+  constant, earns no test;
 - a contract between modules that a change on either side would break;
 - an access rule, tested both ways: a caller the rule permits can act, and a
   caller it refuses cannot. For example, an owner can delete their post and
@@ -228,6 +232,8 @@ Each sign marks a test that cannot catch its break. If the test protects
 nothing, cut it. If it protects a break, fix it so that break turns it red.
 
 - Setup and assertion share the same object, guaranteeing equality.
+- The test asserts that a value the change added to a list, config, or
+  registry is there, or that a handler for it is subscribed.
 - The test can fail only through a crash, a panic, or a missing selector.
 - The only assertion accepts almost any result, such as defined, truthy, an
   instance of the type, or a count above zero.
