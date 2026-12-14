@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Render <RUNDIR>/run-page.html from run-state.json and timeline.md.
 
-Usage: render-run-page.py <RUNDIR> [--standalone]
+Usage: render-run-page.py <RUNDIR>
 
-Reads only. Writes one file, <RUNDIR>/run-page.html, and prints its path.
-Without --standalone the output is a body fragment for the Claude Artifact
-tool, which wraps it. With --standalone it is a complete HTML document for
-`orca artifacts` or a browser.
+Write the standalone local page and print its path. Read the local publication
+receipt when present without changing the committed delivery snapshot.
 Standard library only.
 """
 
@@ -87,6 +85,8 @@ def now_state(phase, status, draft):
         return "failed", status.capitalize()
     if phase in WAITING_PHASES or status in WAITING_STATUSES:
         return "waiting", "Waiting on you"
+    if status == "ready_for_pr":
+        return "active", "Awaiting PR publication"
     return "active", "In progress"
 
 
@@ -201,6 +201,7 @@ def task_rows(tasks):
         status = t.get("status") or "pending"
         cls = {
             "merged": "done",
+            "no_change": "done",
             "completed": "active",
             "dispatched": "active",
             "failed": "failed",
@@ -371,13 +372,10 @@ def review_rows(manifest):
 
 
 def main(argv):
-    flags = [a for a in argv[1:] if a.startswith("--")]
-    args = [a for a in argv[1:] if not a.startswith("--")]
-    standalone = "--standalone" in flags
-    if len(args) != 1 or any(f != "--standalone" for f in flags):
+    if len(argv) != 2 or argv[1].startswith("--"):
         print(__doc__, file=sys.stderr)
         return 2
-    rundir = Path(args[0]).resolve()
+    rundir = Path(argv[1]).resolve()
     manifest = json.loads((rundir / "run-state.json").read_text(encoding="utf-8")) or {}
     legacy = manifest.get("schema_version", 1) < 3
     artifacts = manifest.get("artifacts") or {}
@@ -388,6 +386,17 @@ def main(argv):
     page_text = manifest.get("run_page") or {}
     phase = manifest.get("phase", "setup")
     status = manifest.get("status", "active")
+    pr_url = manifest.get("pr_url")
+    receipt = rundir / "scratch" / "publication.json"
+    if status == "ready_for_pr" and receipt.is_file():
+        try:
+            publication = json.loads(receipt.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            publication = None
+        if isinstance(publication, dict) and publication.get("head"):
+            pr_url = publication.get("pr_url")
+            if isinstance(pr_url, str) and pr_url.startswith("https://"):
+                status = "pr"
     phases = PHASES
     if legacy and not manifest.get("plan_gate", True):
         phases = [p for p in phases if p[0] != "plan_gate"]
@@ -509,10 +518,9 @@ def main(argv):
         or '<li><time></time><p class="muted">No events yet.</p></li>'
     )
 
-    pr_url = manifest.get("pr_url")
     pr_link = (
         f' · <a href="{esc(pr_url)}">PR</a>'
-        if isinstance(pr_url, str) and pr_url.startswith("https://")
+        if status == "pr" and isinstance(pr_url, str) and pr_url.startswith("https://")
         else ""
     )
 
@@ -540,16 +548,6 @@ def main(argv):
         TEMPLATE.read_text(encoding="utf-8"),
     )
 
-    if standalone:
-        head, _, body = page.partition("<main>")
-        page = (
-            '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
-            + head
-            + "</head>\n<body>\n<main>"
-            + body
-            + "\n</body>\n</html>\n"
-        )
     out = rundir / "run-page.html"
     tmp = out.with_suffix(".html.tmp")
     tmp.write_text(page, encoding="utf-8")

@@ -3,8 +3,8 @@
 `<RUNDIR>/run-state.json` is the durable manifest for one `/orca-implement` run. It records
 coordinator decisions, Orca resource ownership, task progress, review progress, and cleanup.
 
-Update it after every state transition and before the next Orca mutation. The checkpoint rule in
-SKILL.md commits it at the boundaries it lists.
+Update it after each state transition and before the next Orca mutation until Phase 9
+freezes the delivery snapshot. Keep subsequent publication evidence local.
 
 ## Run phases
 
@@ -34,12 +34,13 @@ outcome.
 |---|---|
 | `active` | The pipeline is still running, including while it awaits workers |
 | `awaiting_input` | The run is paused for a human decision recorded in `decisions` |
-| `pr` | The PR is open and its URL is recorded |
+| `ready_for_pr` | Delivery snapshot prepared for a draft or ready PR. Verify publication separately |
+| `pr` | Legacy terminal status for an open PR |
 | `failed` | Setup failed, or no build task merged |
 | `blocked` | The human rejected the brief or cancelled the run |
 
-`pr`, `failed`, and `blocked` are terminal pipeline statuses. `awaiting_input` is not; `resume`
-continues it.
+`pr`, `failed` and `blocked` are terminal. Resume `awaiting_input` at the outstanding
+decision. Resume `ready_for_pr` only to reconcile delivery and complete outstanding publication.
 
 Do not use `shipped`. The pipeline does not observe merge or deployment.
 
@@ -70,10 +71,16 @@ Keep plan metadata, the plan's Review Policy, and these manifest fields synchron
 
 ## Base and start refs
 
-`base_ref` is the PR target. `start_ref` is the branch the run built on, or null when the run
-started from `base_ref`. `base_sha` is `git rev-parse base_ref` when `start_ref` is null or equal to
-`base_ref`, and `git merge-base base_ref start_ref` otherwise. `integration_worktree.origin` is
-`created` or `adopted`.
+`base_ref` names the selected PR target. `start_ref` identifies the branch inherited
+by this run, or null when starting from the default target. Pin both SHAs at setup.
+
+- `start_sha` is the integration HEAD before this run's first change.
+- `base_sha` is the merge base of the selected target and that starting commit for
+  a personal starting branch. Otherwise it equals `start_sha`.
+
+Review the full branch from `base_sha`. Use `start_sha` for run-only scope checks and
+simplification. Never refresh either value from moving refs on resume.
+`integration_worktree.origin` is `created` or `adopted`.
 
 ## Build-task statuses
 
@@ -86,6 +93,7 @@ Build and fix tasks use:
 | `dispatched` | An active dispatch owns the task |
 | `completed` | The active attempt reported success with its required report; verification is pending |
 | `merged` | Verification passed and the task branch merged |
+| `no_change` | Simplification verified that no edit was needed. No merge commit |
 | `failed` | The task cannot continue |
 
 Allowed transitions:
@@ -95,6 +103,7 @@ pending -> ready
 ready -> dispatched
 dispatched -> completed
 completed -> merged
+completed -> no_change   simplification only
 completed -> dispatched  follow-up fix cycle
 dispatched -> ready      confirmed recovery before reassignment
 pending -> failed        dependency failed
@@ -103,7 +112,7 @@ dispatched -> failed
 completed -> failed
 ```
 
-`merged` and `failed` are terminal task states.
+`merged`, `no_change` and `failed` are terminal task states.
 
 A dependant becomes `ready` only when every dependency is `merged` in the manifest. Orca's completed
 status alone is not enough.
@@ -131,7 +140,7 @@ Phase 0 creates the manifest with these top-level fields:
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "run_name": "<RUN>",
   "orca_run_id": "<ORCA_RUN_ID>",
   "source": "<NORMALISED_SOURCE>",
@@ -141,6 +150,7 @@ Phase 0 creates the manifest with these top-level fields:
   "base_ref": "<BASE_REF>",
   "start_ref": null,
   "base_sha": "<BASE_SHA>",
+  "start_sha": "<START_SHA>",
   "plan_review_tier": "pending",
   "run_complexity": "pending",
   "code_review_cap": "pending",
@@ -152,7 +162,7 @@ Phase 0 creates the manifest with these top-level fields:
   },
   "approvals": {"brief": null, "plan": null},
   "approval_history": [],
-  "pr_draft": false,
+  "pr_draft": null,
   "replans": 0,
   "decisions": [],
   "review_fixes_applied": false,
@@ -241,8 +251,7 @@ Phase 0 creates the manifest with these top-level fields:
     "remaining_dispatch_ids": [],
     "remaining_terminal_handles": [],
     "remaining_worktree_ids": []
-  },
-  "pr_url": null
+  }
 }
 ```
 
@@ -313,8 +322,7 @@ Increment `resolve_verify_cycles` on the original task for each conflict-resolut
 for it.
 
 Fill resource, routing, dispatch, and artifact fields when those values become known. Never derive
-them later from names. Set `merge_commit` to the merge commit on `<RUN-BRANCH>` when the task is
-finalised.
+them later from names. Set `merge_commit` only for merged tasks. Leave it null for `no_change`.
 
 ## Phase-dispatch record
 
@@ -393,9 +401,9 @@ session is not approval. Include any explicitly approved missing-critic coverage
 Before editing an approved document or its referenced assets, append its receipt to
 `approval_history` with `artifact`, `receipt`, `invalidated_at`, and `reason`, then clear its active
 approval. Invalidating the brief also invalidates the plan. Preserve the prior approved version
-through its checkpoint or review history; if neither holds it, save a run-owned copy under
-`scratch/` before editing. Never update a receipt to claim approval of changed bytes. Store approval
-status in the manifest rather than editing an approved page to add an approval badge.
+and its referenced assets in local review history or under `scratch/history/` before editing.
+Never update a receipt to claim approval of changed bytes. Store approval status in the
+manifest rather than editing an approved page to add an approval badge.
 
 Require current brief and plan receipts before dispatching build or fix work. Recompute digests on
 resume and before continuing after a revision. Any changed document or referenced asset needs
@@ -455,7 +463,7 @@ Append each check to `verification.evidence` with this shape:
 }
 ```
 
-Record implementation HEAD independently of later bookkeeping checkpoints. If implementation files
+Record implementation HEAD independently of the final artefact commit. If implementation files
 were dirty, record `dirty=true` with the patch or tree digest identifying the checked contents.
 Unverified behaviour needs its reason in the evidence. Carry scoped evidence forward only when its
 inputs are unaffected, retaining its original code revision. Use review-round `start_head` for code
@@ -464,7 +472,7 @@ between approved, delivered, reviewed, and verified revisions in the final human
 
 `run_page.title`, `goal`, `outcome`, and `constraints` supply status-page display data independently
 of document layout. Set title, goal, and the human-readable constraint list when approving the brief.
-Keep goal and outcome under 512 characters. Set outcome when the run ends to explain what the PR
+Keep goal and outcome under 512 characters. Set outcome at delivery readiness or abort to explain what the change
 delivers or what failed. The status page is not an approval interface.
 
 `browser_verification.policy` accepts `pending`, `run`, or `not_needed`. Set it in Phase 6.
@@ -501,7 +509,8 @@ Set `accepted_findings` at triage to the counts of findings you accepted, by sou
 browser failure counts once. Add a lens to `missing_lenses` when its in-round retry fails. Set
 `security_lenses_run=false` with `security_skip_reason` when `run_complexity` is `low`, or when the
 Phase 7 security trigger does not fire for a later round. Set `browser_result` in round 1 only.
-`stop_reason` accepts `no accepted fixes`, `no severe findings`, or `cap reached`.
+`stop_reason` accepts `no accepted fixes`, `no severe findings`, `cap reached`,
+`no code review` or `fix waves exhausted`.
 
 `fix_waves` counts the round's review fix waves. Set `review_fixes_applied=true` after any review
 fix, Medium included, merges and passes verification. Only a Critical or High fix sets
@@ -537,6 +546,8 @@ Set `completed` only after report collection, triage, accepted fixes, and requir
 finish.
 
 Use `not_verified` when the worker fails or the required report is missing. Record the exact reason.
+A completed assignment can still report `INCOMPLETE`. Preserve its verdict and gaps in the
+QA review and assess their materiality in Phase 9.
 
 ## Resource records
 
@@ -616,8 +627,8 @@ Each entry in `decisions` records one decision required from the human:
 }
 ```
 
-`held_tasks` lists the build-owned task ids the decision holds. Release them when the answer is
-recorded.
+`held_tasks` lists the build-owned task ids the decision holds. Record the decision's consequences
+with the answer. Release tasks only after any required revisions and approvals are complete.
 
 ## Resume earlier manifests
 
@@ -639,36 +650,33 @@ Recover worker handles from Orca state or receipts rather than copying a termina
 a handle. Leave a missing worker handle null and inspect the recorded dispatch through Orca
 Orchestration.
 Keep terminal records as ownership evidence. If live state or history reveals a follow-up, record
-its returned identities before continuing. Set `schema_version` to 3 after resource, artefact, and
-approval reconciliation. Retain missing approval as null until the required human gate completes.
+its returned identities before continuing. Retain missing approval as null until the relevant gate.
+
+For older active runs recover `start_sha` from original worktree creation or run history.
+When the run started from the target, the pinned `base_sha` suffices. If inherited work cannot
+be distinguished, resolve that uncertainty before run-only scope decisions. Preserve existing
+history. Check for previously tracked local files before relying on ignore rules. Do not
+publish private history or rewrite existing commits. Set `schema_version` to 4 after reconciliation.
 
 ## PR state
 
-When Phase 9 starts:
+Enter Phase 9 with `phase=pr` and `status=active`. Leave `pr_draft` null until the coordinator
+assesses the final evidence, then record the boolean decision and explain it in `summary.md`.
+After cleanup and before the artefact commit set `status=ready_for_pr`. This committed snapshot
+describes readiness for publication. It makes no claim about the outcome on GitHub.
+
+After verifying the PR, write only the local receipt `scratch/publication.json`:
 
 ```json
 {
-  "phase": "pr",
-  "status": "active"
+  "head": "<FINAL_COMMIT_SHA>",
+  "pr_url": "https://github.com/owner/repo/pull/123"
 }
 ```
 
-After the PR opens and teardown completes:
-
-```json
-{
-  "phase": "pr",
-  "status": "pr",
-  "pr_url": "<URL>",
-  "pr_draft": false
-}
-```
-
-Set `pr_draft` to true whenever the run lists an item under Remaining because a fix-wave limit was
-reached, a task failed permanently, or code review could not run. Phase 9 then opens the PR as a
-draft.
-
-The integration worktree remains retained until the human removes it after merge.
+The renderer uses this receipt to display the published PR. On resume verify the actual PR
+and head before relying on it. If publication failed, log the error in the local timeline
+and leave the snapshot resumable. Keep the integration worktree until the human removes it.
 
 ## Failure and blocker state
 
@@ -678,8 +686,7 @@ On failure or blockage:
 2. set `status` to `failed` or `blocked`;
 3. record failed tasks and cleanup results;
 4. keep the integration worktree and run branch;
-5. write the final manifest to disk;
-6. commit the abort checkpoint when no worker can still write, as the checkpoint rule requires.
+5. save the final manifest locally and render the run page without committing the run record.
 
 ## Recovery authority
 

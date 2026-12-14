@@ -11,7 +11,7 @@ Resolve:
 
 - `<RUNDIR>`;
 - `<BRIEF_PATH>` and `<PLAN_PATH>` from manifest `artifacts` paths;
-- `<BASE_SHA>`;
+- `<START_SHA>`, the inherited implementation before this run changed it;
 - `<PASS>`: the number of acceptance checks run so far in this run, plus one;
 - `<CRITERIA>`: the criterion and constraint ids in scope for this pass;
 - `<PREVIOUS_PASS_HEAD>`: the `start_head` of the previous acceptance-check dispatch record, unused
@@ -27,10 +27,11 @@ Resolve:
 - `<SWEEP>`: empty after pass 1. In pass 1:
 
   ```text
-  Then list every change in `git diff <BASE_SHA>..HEAD` that no task section in the plan calls for,
-  under the heading `Unrequested changes`. Exclude .agents/orca/orchestration/. Give the file, the
-  change, and the task whose files it touches, if any. Write `none` under that heading when every
-  change traces to a task.
+  Identify material changes introduced by this run outside the approved scope in
+  `git diff <START_SHA>..HEAD`, including simplification and excluding run artefacts.
+  Allow implementation choices that reasonably support the approved intent. Cite the
+  change and relevant constraint. Report conflicts with inherited work separately.
+  Preserve existing work unless the approved task explicitly requires changing it.
   ```
 
 The task is `acceptance-check-<PASS>` and the report is
@@ -50,8 +51,8 @@ Every other criterion and constraint keeps its previous verdict, evidence, and r
 ## Dispatch template
 
 ```text
-Read <PLAN_PATH>. Verify these acceptance criteria and constraints against the integrated
-HEAD in this worktree: <CRITERIA>.
+Read the approved brief at <BRIEF_PATH> and the plan at <PLAN_PATH>. Verify the following
+criteria and constraints against the integrated HEAD in this worktree: <CRITERIA>.
 <PREVIOUS_CONTEXT>
 
 Read the code, run the recorded project commands and the tests that cover each one, and exercise the
@@ -65,7 +66,7 @@ Report each criterion and constraint by id as one of:
 
 Record the actual HEAD and any dirty implementation state. Preserve the previous report's code
 revision for unchanged evidence. Distinguish static inspection from executed checks and planned
-behaviour. Judge only whether each criterion is met; do not assess code quality, design, or scope.
+behaviour. Assess scope only for the requested sweep. Leave design and code quality to review.
 
 <SWEEP>
 

@@ -7,7 +7,7 @@ readable without scripts. Link to the approved brief, plan, and technical review
 
 ## Outcome and approved intent
 
-Identify the run, source, branch, implementation HEAD, and PR when available. State what was
+Identify the run, source, branch, implementation HEAD and intended PR target. State what was
 delivered and what remains. Map the approved requirements and human steering to delivered behaviour
 and acceptance results. Identify the approved brief and plan revisions from their receipts.
 
@@ -28,11 +28,11 @@ Distinguish planned behaviour, static inspection, executed checks, and unverifie
 the HEADs actually reviewed and verified, and identify later changes each check does not cover.
 
 Summarise which planner, critic, code-review, security, browser, and QA roles completed or were
-missing. Link to the reports rather than duplicating their full contents. Preserve stable finding
+missing. Link to committed reviews. Summarise local-only evidence without broken links. Preserve stable finding
 IDs, dispositions, fix commits, and reproduction results.
 
 ## Remaining work and human action
 
 Show unresolved and deferred findings, accepted risks, workarounds, and verification gaps with their
-reason and effect. State whether the PR is a draft and why. Point the human to PR review. This page
+reason and effect. Explain the draft or ready decision. Point the human to PR review. This page
 adds no separate pre-PR approval gate. PR description format remains owned by `{pr-skill}`.

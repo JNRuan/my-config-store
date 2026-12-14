@@ -55,8 +55,10 @@ task has no dependencies.}
 {The pinned interfaces this task obeys or produces, copied verbatim from the plan's Contracts
 section: signatures, schemas, routes, types. Only the contracts this task's plan section names.}
 
-Build against these as written. Do not reshape a contract to fit your implementation. If a contract
-cannot work as pinned, stop and escalate.
+Respect the approved contracts. If a required contract cannot work as pinned, stop and escalate.
+For simplification, distinguish intentional constraints from internal implementation choices.
+Leave optional changes requiring a decision unapplied. Report the location, benefit and reason
+for deferral without pausing the run.
 
 ## Assumptions
 
@@ -120,7 +122,8 @@ If blocked, send an escalation instead of working around the blocker.
 
 ## Reporting
 
-Commit all work using the recorded commit style.
+Commit the task's changes using the recorded commit style. When no edit is needed, explain why
+and create no commit.
 
 Write the full report to this absolute path:
 
@@ -128,13 +131,13 @@ Write the full report to this absolute path:
 
 Include:
 
-- commit hashes and messages;
+- task and dispatch IDs, actual HEAD, commit hashes and messages;
 - files changed;
 - checks run and their actual results;
 - assumptions resolved and the supporting evidence;
 - incomplete or concerning work.
 
-Report what happened, not what was expected.
+Report actual outcomes. Redact sensitive details from output and evidence.
 
 The report is the only file you may write outside the task worktree. Then report completion.
 

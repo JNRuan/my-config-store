@@ -2,8 +2,8 @@
 
 Write `<RUNDIR>/summary.md` in exactly this shape. The summary is the run narrative. It tells what
 happened. The manifest, plan, reviews, and reports hold the detail, so point to them rather than
-repeat them. Start it in Phase 0 and add to it as the run proceeds. Complete it after the PR opens
-and teardown finishes, or when the run aborts.
+repeat them. Start it in Phase 0 and add to it as the run proceeds. Complete it before the final artefact
+commit or when the run aborts. `finished` records that time.
 
 ```markdown
 ---
@@ -17,21 +17,18 @@ finished: {ISO 8601 UTC, or pending}
 
 ## Outcome
 
-Before the PR opens: publication pending and what the branch contains.
-
-For an open PR: one paragraph, written for the person who asked for the work, naming the PR and what
-it delivers. For a draft PR, say first why it is a draft. Summarise; do not list every change.
-Detail belongs in the PR description. Link to `review.html` when available for approved versus
-delivered design, before/after evidence, and review coverage.
+Summarise what the branch delivers and the intended PR readiness in one paragraph. For a draft,
+lead with the material blockers. Link to `review.html` for approved versus delivered design,
+evidence and review coverage. Publication occurs later and is recorded locally.
 
 For a failed or blocked run: one paragraph giving the status, what the run attempted, and what
 failed, then a list of every preserved branch.
 
 ## Decisions
 
-Decisions the coordinator made that no other artifact records, each with its reason. Human answers
-are in the brief, `PD-n` decisions and contracts in the plan, and stable `PF-n` or `F-n` finding
-resolutions in the plan or technical reviews. Link existing records rather than duplicating them.
+Explain coordinator decisions that no other artefact records. Link to operational decisions
+in the manifest, approved requirements in the brief, `PD-n` decisions and contracts in the
+plan, and `PF-n` or `F-n` resolutions in the plan or technical reviews.
 
 - {decision}: {reason}
 
@@ -51,7 +48,7 @@ For `not verified`, give the reason instead.
 ## Incidents
 
 Each incident in order: what happened, what the coordinator did, and its effect on the run. Include
-every resumption and its reconciliations.
+resumptions and reconciliations before the delivery snapshot.
 
 ## Lessons
 

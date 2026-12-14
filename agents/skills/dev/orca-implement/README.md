@@ -29,7 +29,7 @@ Examples:
 
 A general request to implement, fix, or build something does **not** trigger the skill. Use
 `/orca-implement` when you want this full Orca-backed pipeline. `resume` hands an existing run to a
-fresh coordinator session, which reads the manifest and every run artifact before it acts.
+fresh coordinator session, which reconciles local records with Git, Orca and any existing PR.
 
 ## What it does
 
@@ -38,7 +38,9 @@ assignments. This README describes roles and phases without repeating them.
 
 1. **Intake**: loads the Orca guides and reads the task source.
 2. **Setup**: settles the role of the current branch, pins the base, adopts the current Orca
-   worktree or creates one, and initialises the manifest.
+   worktree or creates one, and initialises the manifest. Reviews include inherited commits.
+   Scope checks and simplification use the starting revision to isolate work added by the run.
+   Rebasing or updating from the target branch stays outside this workflow.
 3. **Scout**: sends routed read-only workers to inspect the affected code and project practices.
 4. **Brief approval**: presents `plan/brief.html` and all known questions through the mapped human
    review interface, then records approval of the exact document and referenced assets.
@@ -51,8 +53,8 @@ assignments. This README describes roles and phases without repeating them.
 7. **Build**: registers the build tasks and their dependencies, then dispatches workers as
    dependencies merge.
 8. **Verify and integrate**: checks, fixes, and merges each task before releasing its dependants.
-   After the last merge, one Claude worker runs the built-in
-   `/simplify` over the integrated branch, through the same verify-and-merge flow.
+   A worker then runs `simplify-code` in apply mode on the run's changes, preserving approved
+   behaviour and contracts. Worthwhile deferred suggestions go into one optional PR comment.
 9. **Whole-run verification**: runs the project checks, sends a routed read-only worker to verify
    every acceptance criterion, turns unmet criteria into fix tasks, and records any remaining gaps.
    Later passes re-check only the criteria a fix affected.
@@ -61,12 +63,14 @@ assignments. This README describes roles and phases without repeating them.
     approved cap. It confirms the previous round's fixes and reports only new findings.
 11. **Final adversarial QA**: runs once when the routing policy requires it, then verifies accepted
     fixes.
-12. **PR**: pushes only the run branch, opens a PR, then commits the final checkpoint.
+12. **PR**: cleans up, judges readiness, commits the selected artefacts once, then uses
+    `pr-create` to publish only the run branch and verify the PR. No commits or pushes follow.
 
 The human approves both the brief and final plan, then the coordinator runs autonomously to the PR.
 Material changes to the approved plan return through critique and human approval before affected
 work proceeds. It also pauses for critical decisions or recovery authorisation required by Orca
-Orchestration. A run that cannot finish cleanly ends in a draft PR that states what remains.
+Orchestration. Material outstanding work or uncertainty warrants a draft PR that explains why.
+A missing worker alone does not decide readiness.
 
 Supplied specifications and designs are the design basis. The coordinator assesses coverage and gaps,
 reuses adequate diagrams and screenshots, and creates further design work only where needed. Both
@@ -118,33 +122,23 @@ Each run keeps its artifacts inside the integration worktree at:
 <WT-PATH>/.agents/orca/orchestration/<RUN>/
 ```
 
-The run record reaches the branch through checkpoint commits when the plan is ready, at build
-verification, code-review completion, a paused decision, the PR, and abort. Each checkpoint holds
-the brief, plan, agent tasks and reports, reviews, summary, and manifest at that HEAD. The run makes
-no other record commits. Worker reports and the coordinator's working files go under `scratch/`,
-which never reaches the branch.
+The coordinator keeps the record local until delivery. Implementation commits preserve code
+progress. Keep the integration worktree for recovery. Paused, failed and cancelled runs leave
+their records on disk.
 
-The artifact set is closed. A run writes these and nothing else:
+One final commit before publication contains:
 
-- `run-state.json`, the run manifest for state transitions and recovery
-- `plan/brief.html` and `plan/plan.html`, the approved task contract and specification of record
-- `plan/assets/`, supplied designs and selected durable visual evidence with provenance
-- `review.html`, approved versus delivered behaviour, review coverage, evidence, and remaining work
-- `tasks/`, worker agent tasks and reports
-- `review/`, the review of record for every round run, and the QA review when QA runs
-- `summary.md`, the run narrative: what happened, acceptance evidence, incidents, lessons for later
-  runs, and what remains
-- `timeline.md`, one event per line, and `run-page.html`, a status page rendered from it and the
-  manifest by `scripts/render-run-page.py` and published for the human when an artifact route is
-  available
-- `screenshots/`, browser-verification evidence when applicable
-- `scratch/`, scout, fact-check, planner, critic, acceptance-check, browser-verification,
-  review-lens, and QA reports
+- `run-state.json`, the delivery snapshot including approvals, revisions and cleanup
+- the approved `plan/brief.html` and `plan/plan.html` with selected `plan/assets/`
+- `review.html`, the final comparison of approved and delivered behaviour
+- `review/`, the completed round reviews and QA review when available
+- `summary.md`, the outcome, evidence, readiness decision and remaining work
 
-Browser verification stores raw screenshots when applicable. Its report stays in coordinator
-context. Selected images used by durable human documents are copied into `plan/assets/` and included
-in checkpoint commits. Raw screenshots, scratch files, and the status page remain uncommitted.
-The final `review.html` supports PR review without adding a pre-PR approval gate.
+Keep `tasks/`, `timeline.md`, `run-page.html`, raw `screenshots/` and `scratch/` local.
+Sanitise evidence before recording it. The local status page renders from the manifest,
+timeline and verified PR receipt in `scratch/publication.json`. It is never published.
+The committed snapshot stays at `ready_for_pr` even after publication. Resume checks Git
+and GitHub before retrying any interrupted publication step.
 
 The integration worktree and run branch survive until the PR merges. The coordinator removes task
 and QA worktrees using only the ids recorded in the manifest.

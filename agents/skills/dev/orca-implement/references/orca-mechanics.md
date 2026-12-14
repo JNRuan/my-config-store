@@ -33,8 +33,9 @@ path. Preserve the sandbox requirements in `references/routing.md` during every 
 4. Resolve questions within the approved brief. Use the Human touchpoints rule for other decisions.
 5. Follow Orca Orchestration to inspect and continue stopped workers. Silence or a timeout alone
    does not authorise stopping or replacing a worker.
-6. Require a successful completion outcome and a non-empty report from the active attempt before
-   marking a collected task complete in the manifest.
+6. Confirm success and check that the report belongs to the current assignment and revision.
+   Resolve missing, stale or incomplete evidence before relying on it. A valid report describing
+   incomplete coverage is still useful. Carry its gaps forward.
 
 Orca Orchestration owns task and dispatch settlement. Follow its recovery instructions for failed
 attempts. Do not manually mark a worker's reported failure as successful.
@@ -60,6 +61,8 @@ For every worker, including builders:
 
 - Follow Orca Orchestration for readiness, delivery confirmation, and command failure. Do not
   resend a task or start a replacement while the previous operation's outcome is unresolved.
+- Before reusing a report path, confirm the previous writer stopped and move any old report
+  to a unique path under `scratch/history/`. Update references to the archived report.
 - After one confirmed recovery failure, follow the current phase's failure path. Builders enter fix
   or retry handling.
 
@@ -70,7 +73,7 @@ designated report files are the result; status output alone is not.
 
 1. Collect through [Receive orchestration messages](#30-receive-orchestration-messages) until the
    dispatch settles. Resolve questions and permission prompts before considering a retry.
-2. Require a successful completion outcome and a non-empty report from the active attempt.
+2. Apply the report check above. Confirm the worker addressed the assigned scope.
 3. For a worker in `<WT>`, run the read-only check. For a parallel panel, defer the check until
    every worker and allowed retry has reached a terminal outcome, then check the whole panel once.
 4. Record the collected reports in the manifest after the check passes.
@@ -111,14 +114,14 @@ manifest and `summary.md`.
 
 ## 6.0 Retry a phase worker
 
-For a confirmed failed attempt, or a settled dispatch with a missing or empty report:
+For a confirmed failed attempt or a settled dispatch with a missing or unusable report:
 
 1. Follow Orca Orchestration's recovery instructions. Confirm the previous worker stopped before
    starting a replacement or closing its terminal. Leave unresolved resources intact.
 2. Launch a fresh sandboxed terminal from `references/routing.md`. Use the listed fallback when
    the model is unavailable. Never substitute one panel member for another.
 3. Register the replacement through Orca Orchestration. Retry an execution failure on the same Orca
-   Task in its owning Run; for a settled success with a missing report, follow its follow-up
+   Task in its owning Run. For a settled success with an unusable or missing report, follow its follow-up
    procedure. Record returned identities and retain the previous dispatch id before collection.
 
 Retry each worker once, subject to Orca Orchestration's recovery requirements and circuit breaker.

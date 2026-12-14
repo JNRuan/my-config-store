@@ -55,15 +55,22 @@ For an off-brief change, take a safe, reversible option that meets the brief whe
 record it in `summary.md`. Otherwise follow [Pause for a critical
 decision](#pause-for-a-critical-decision).
 
-When the run cannot finish cleanly, open the PR as a draft that states what remains unresolved. The
-abort routine lists the only failures that end a run without a PR.
+Decide PR readiness once in Phase 9 from the delivered behaviour and remaining risk.
+The abort routine lists the failures that end a run without a PR.
 
 ### Evidence and manifest
 
-Report what happened, not what a worker or plan claimed would happen.
+Report what happened. Use `references/run-state.md` as the sole manifest schema. Update
+`<RUNDIR>/run-state.json` after each transition and before the next Orca mutation until
+the final delivery snapshot. Record publication locally as Phase 9 describes.
 
-`references/run-state.md` is the sole manifest schema. Update `<RUNDIR>/run-state.json` after every
-state transition and before the next Orca mutation. Writing it never requires or causes a commit.
+Keep the run record on disk. Implementation commits preserve code progress. Commit the
+selected run artefacts once in Phase 9. Pauses, cancellations and failures keep their
+records local.
+
+Keep secrets and private data out of worker packets, reports, logs, images and comments.
+Use sanitised excerpts of command output throughout. Omit evidence that cannot be safely
+shared. Apply these rules before writing files or passing material to workers.
 
 ### Planning artefacts and revisions
 
@@ -84,80 +91,21 @@ critics, human feedback, implementation discoveries, or verification and review 
 the change. Changes to the task contract first return to Phase 2. Local implementation fixes within
 the approved plan continue through their existing verification and code-review policy.
 
-### Commit a checkpoint
+### Local run page
 
-The run record is `plan/`, `tasks/`, `review/`, `review.html` when present, `summary.md`,
-`timeline.md`, and `run-state.json`. A checkpoint commits the run record to `<RUN-BRANCH>` at one
-of the boundaries below. Between checkpoints, the files on disk are current and the last checkpoint
-is behind them. Never amend a checkpoint.
+Append one line to `<RUNDIR>/timeline.md` at each transition in the form
+`- <ISO 8601 UTC> <what happened>`. The newest event tells the human what happened and
+what the run is waiting on. Set `run_page.outcome` before delivery or abort.
 
-Commit a checkpoint only when no task is dispatched and no phase worker is running.
-
-1. Update `run-state.json`, `summary.md`, and `timeline.md` for the boundary.
-2. Stage the run record. Commit only when something is staged:
-
-   ```bash
-   git -C <WT-PATH> add -f -- "$RUNDIR/plan" "$RUNDIR/tasks" "$RUNDIR/review" \
-     "$RUNDIR/summary.md" "$RUNDIR/timeline.md" "$RUNDIR/run-state.json"
-   if [ -f "$RUNDIR/review.html" ]; then
-     git -C <WT-PATH> add -f -- "$RUNDIR/review.html"
-   fi
-   git -C <WT-PATH> diff --cached --quiet \
-     || git -C <WT-PATH> commit -m "checkpoint: <desc>" -m "Run: <RUN>"
-   ```
-
-   `scratch/`, raw `screenshots/`, and `run-page.html` never reach the branch. Copy selected images
-   used in durable human artefacts into `plan/assets/` with their source and code revision. Keep
-   approval asset inventories limited to each approved document's dependencies.
-3. Append the checkpoint commit to `timeline.md`. The next checkpoint commits it.
-
-Use exactly these subjects:
-
-| Boundary | Subject |
-|---|---|
-| After the plan is final, before Phase 5 | `checkpoint: plan ready` |
-| After Phase 6, before Phase 7 | `checkpoint: build verified` |
-| After code review finishes, before Phase 8 | `checkpoint: code review complete` |
-| Phase 9, after the PR URL is recorded | `checkpoint: PR opened` |
-| Pause, status `awaiting_input` | `checkpoint: awaiting decision` |
-| Abort routine, run status `failed` | `checkpoint: run failed` |
-| Abort routine, run status `blocked` | `checkpoint: run blocked` |
-
-These are the only checkpoints in a run. Make no checkpoint after a task merge, a fix wave, a review
-round, a QA pass, or a manifest update. Code reaches `<RUN-BRANCH>` only through task merge commits.
-The run record reaches it only through these checkpoints.
-
-### Run page
-
-The run page is a read-only status page for the human, rendered from the manifest and `timeline.md`.
-The manifest's `run_page` fields supply its display text independently of the HTML document layout.
-The human cannot approve the brief or plan from it.
-
-Append one line to `<RUNDIR>/timeline.md` at every transition, in the form
-`- <ISO 8601 UTC> <what happened>`. The newest line is the page's status sentence while the run is
-live, so write it for the human: what just happened, and what the run is waiting on. Once the run
-ends, the banner shows `run_page.outcome` instead. Write it before the final render, as
-`references/run-state.md` defines it.
-
-`<SKILL-DIR>` is the directory that holds this file. Render and publish the page whenever you update
-the manifest at a phase boundary, a task merge, a review round, a human touchpoint, an abort, or the
-PR:
+Render the same standalone page at phase boundaries, task merges, review rounds, human
+touchpoints, abort and publication. `<SKILL-DIR>` contains this file.
 
 ```bash
-python3 <SKILL-DIR>/scripts/render-run-page.py "$RUNDIR"
+python3 "<SKILL-DIR>/scripts/render-run-page.py" "$RUNDIR"
 ```
 
-Publish `<RUNDIR>/run-page.html` through the first route available, and reuse the same route and URL
-for the whole run:
-
-1. the Claude Artifact tool, private, redeploying the same file path;
-2. `orca artifacts share` on the first publish and `orca artifacts update` after, rendered with
-   `--standalone`, which makes the page viewable by anyone with the link;
-3. neither: render with `--standalone`, tell the human the file path once, at Phase 0, and keep
-   rendering.
-
-Report the URL or path in the Phase 0 message. A failed publish never stops the run; record it in
-`summary.md` and continue.
+Give the human the local `<RUNDIR>/run-page.html` path in Phase 0. Never publish or commit
+the page. It cannot grant approval. Record rendering errors locally and continue.
 
 ### Shared Orca state
 
@@ -270,16 +218,18 @@ Complete every step in order before Phase 1.
    The invocation and the task source never name a base. This question alone settles it. Record
    `base_ref` and `start_ref` in the manifest.
 
-4. **Pin the base.**
+4. **Pin the comparison and starting commits.**
 
-   ```bash
-   BASE_SHA=$(git rev-parse <base_ref>)                 # start_ref null, or equal to base_ref
-   BASE_SHA=$(git merge-base <base_ref> <start_ref>)    # start_ref set and different from base_ref
-   ```
+   Resolve `START_SHA` from `start_ref` when set, otherwise from `base_ref`. For a personal
+   starting branch, set `BASE_SHA` to its merge base with `base_ref`. Otherwise use
+   `START_SHA` as `BASE_SHA`. Record both immutable commits.
 
-   From here on, every diff, review, and changed-file list uses `BASE_SHA`, never a symbolic ref.
-   `base_ref` is used once more, as the PR's target branch. A merge-base puts the start branch's
-   existing commits inside every diff, review, and the PR.
+   - Review the whole PR from `BASE_SHA`, including inherited work.
+   - Use `START_SHA` to identify changes made by this run. Preserve inherited work unless
+     the approved task explicitly requires changing it.
+
+   Keep the selected baseline even when the remote has moved. Do not rebase or merge the
+   target into the run branch to bring it up to date. The human handles this separately.
 
 5. **Name the run.**
 
@@ -342,8 +292,7 @@ Complete every step in order before Phase 1.
    # Record the result as <RUN-BRANCH>.
 
    git -C <WT-PATH> rev-parse HEAD
-   # Must equal `git rev-parse <start_ref>` when start_ref is set, else BASE_SHA.
-   # Reset to that commit if it does not.
+   # Must equal START_SHA. Investigate a mismatch before proceeding. Never reset user work.
    ```
 
    `<WT>` is the integration point. Task branches merge into `<RUN-BRANCH>` there, and whole-run
@@ -389,6 +338,8 @@ Complete every step in order before Phase 1.
                                               one per security reviewer per round in which
                                               security ran
    scratch/qa-findings.md                     QA worker report, when qa_policy is run
+   scratch/history/                           earlier approved revisions and superseded reports
+   scratch/publication.json                   local receipt after PR verification
    ```
 
    Append `.agents/orca/orchestration/` to the file named by
@@ -411,11 +362,11 @@ Complete every step in order before Phase 1.
 10. **Start the summary and report the choice.**
 
    Start `summary.md` in the shape of `references/templates/summary-template.md`. Start
-   `timeline.md` with the run start. Render and publish the run page as the Run page rule requires.
+   `timeline.md` with the run start. Render the local run page.
 
    Report to the human in one message: whether the integration worktree was adopted or created, its
-   path, `<RUN-BRANCH>`, `start_ref`, `base_ref`, `BASE_SHA`, and the run page URL or path. Then
-   start Phase 1.
+   path, `<RUN-BRANCH>`, `start_ref`, `base_ref`, `BASE_SHA`, `START_SHA` and the local run page path.
+   Then start Phase 1.
 
 ## Phase 1: Scout
 
@@ -590,9 +541,9 @@ its receipt as `references/run-state.md` defines, including the approved brief r
 review skill is unavailable, require explicit conversational approval and record that evidence.
 Critic verdicts, silence, an empty unrelated session, and an unfinished round are not approval.
 
-Confirm both receipts still match the current documents and assets. Update the manifest, commit the
-`plan ready` checkpoint, and start or resume affected work. An explicit rejection or cancellation
-runs the abort routine with status `blocked`.
+Confirm both receipts still match the current documents and assets. Update the manifest and start
+or resume affected work. An explicit rejection or cancellation runs the abort routine with status
+`blocked`.
 
 ## Phase 5: Build
 
@@ -696,7 +647,8 @@ check below passes.
 
 3. Accept a branch with no new commits only when the worker reported an explicit no-change outcome
    and the worktree is clean.
-4. Read `<RUNDIR>/tasks/{seq}-{slug}-report.md`.
+4. Check `<RUNDIR>/tasks/{seq}-{slug}-report.md` against the current assignment and actual
+   task HEAD. Resolve missing, stale or incomplete evidence before accepting the result.
 5. Rerun every applicable project check in the task worktree, whatever the report claims. Run them
    in this order: Build, Lint, Typecheck, Tests, Format check.
 6. Compare the result with the task requirements in the plan.
@@ -704,7 +656,7 @@ check below passes.
 Start a fix cycle if the worktree has uncommitted changes, a check fails, or the task does not meet
 its requirements:
 
-1. Append the coordinator's findings and failing output to the agent task.
+1. Append the coordinator's findings and sanitised failure evidence to the agent task.
 2. Request follow-up work from the builder through Orca Orchestration in the same task worktree,
    preserving the sandbox launch policy in `references/routing.md`.
 3. Record the returned Orca task, dispatch, and worker identities against the existing pipeline task.
@@ -715,7 +667,8 @@ After three verify-to-fix cycles, use the retry protocol.
 
 ### Merge a verified task
 
-Merge each verified task immediately.
+Merge each verified task immediately. For a verified no-change simplification, follow
+[Simplify the integrated build](#simplify-the-integrated-build) instead.
 
 1. Merge the task branch into `<RUN-BRANCH>` in `<WT>`:
 
@@ -810,33 +763,30 @@ changes are not independent.
 
 ### Simplify the integrated build
 
-After every build-owned task has merged, run one simplify task over the integrated branch.
+After the planned build tasks settle, run one `{seq}-simplify` fix task in its own worktree
+on the integrated implementation. Use the Simplify routing row and `origin_phase=simplify`.
+Give the worker the approved brief, plan and relevant contracts. Include the mapped
+`{simplify-skill}` instructions in its packet or supply a readable copy of that skill's
+`SKILL.md`. Explicitly request **apply** mode for `<START_SHA>..HEAD`, excluding run artefacts.
 
-The simplify task is a fix task with these differences:
+The worker may improve internal implementation choices, including interfaces introduced by
+this run, when it can establish that behaviour, security guarantees, deliberate design
+decisions and contracts relied on outside the change are preserved. Do not change inherited
+work merely to simplify it.
 
-1. Title it `{seq}-simplify` and record `origin_phase` as `simplify`.
-2. Route it through the Simplify row in `references/routing.md`, not a builder row.
-3. Write its agent task with origin `simplify`. Its Objective & scope instructs the worker to:
-   - run `/{simplify-skill} <BASE_SHA>..HEAD`, excluding `.agents/orca/orchestration/`;
-   - launch the skill's four angle agents on the model and effort the Simplify row names;
-   - after the simplify fixes are applied, launch two subagents on the same model and effort. One
-     loads `{test-skill}` and fixes the tests, the other loads `{comment-skill}` and fixes the
-     comments;
-   - keep each pinned contract that code outside `<BASE_SHA>..HEAD`, an external caller, or stored
-     data depends on, or whose shape the brief or plan sets on purpose so that a change would clash
-     with their intent, and report an Altitude fix that would change one instead of applying it;
-   - simplify any other pinned contract along with its code, and report each one changed;
-   - commit the applied fixes in the recorded commit style.
+Leave uncertain improvements and those requiring a design or contract decision unapplied.
+Report worthwhile proposals with their location, benefit and reason for deferral. Skip nits
+and speculative ideas. These proposals go to the coordinator for one optional PR comment.
+They neither pause the run nor affect readiness. Handle actual defects through normal
+verification and review.
 
-   Copy every pinned contract from the plan into its Contracts section. Its verification
-   requirements are the applicable project checks.
-4. Dispatch, collect, verify, merge, and clean up through the normal build flow.
-5. When the worker fails, or verification still fails after three verify-to-fix cycles, remove its
-   worktree, delete its branch with `git branch -D`, record the failure under Incidents in
-   `summary.md`, and start Phase 6. A failed simplify task skips the retry protocol.
+Have the worker commit worthwhile changes in the recorded style. Verify the result through
+the normal build flow. For a verified no-change result, record `no_change` and clean up
+without a commit or merge. Otherwise merge verified changes and clean up as usual.
 
-Record each Altitude fix the worker reported without applying under Remaining in `summary.md` as
-deferred work. Record each contract the worker changed under Decisions in `summary.md`.
+If the worker fails or exhausts its fix cycles, preserve the verified implementation,
+follow normal failed-task retention rules, record the limitation and proceed to Phase 6
+without a replacement. Check applied changes like any other task.
 
 ## Phase 6: Whole-run verification
 
@@ -874,10 +824,10 @@ If the retry fails, verify each in-scope criterion yourself and record the missi
 
 Read the report. Confirm each `not met` and `not verifiable here` entry against the code before
 acting on it. Treat each confirmed `not met` criterion or constraint as a verification failure.
-Confirm each reported unrequested change against the plan. Treat a change from the simplify task's
-merge as requested. Revert a confirmed one through a fix task, or keep it and record the reason
-under Decisions in `summary.md`. Carry forward the verdict
-and evidence of every criterion and constraint outside the pass's scope. Record the evidence for
+Check each reported scope concern against the approved intent, including simplification
+changes. Correct confirmed scope violations through a fix task. Protect inherited work and
+handle genuine conflicts with the task contract through Planning artefacts and revisions.
+Carry forward the verdict and evidence outside this pass's scope. Record the evidence for
 every criterion and constraint in `summary.md`.
 
 ### Decide browser verification
@@ -916,7 +866,7 @@ After each fix merge:
 
 Record each wave in `verification.fix_waves`. Allow at most three verification fix waves. After the
 third failed wave, record every check that still fails and every criterion still unmet under
-Remaining in `summary.md`, with its output, and set `pr_draft` to true.
+Remaining in `summary.md` with sanitised evidence.
 
 Start Phase 7 when every project check passes and every acceptance criterion is verified or recorded
 as not verified with its reason, or when the third verification fix wave fails. Record a gap only
@@ -928,8 +878,7 @@ reached.
 Update `<RUNDIR>/summary.md` with the implementation decisions so far, the evidence for each
 acceptance criterion, every incident, and every unverified gap with its reason. Reviewers and QA
 read this file. Record check revisions, scope, results, and report paths in `verification.evidence`
-as `references/run-state.md` defines. Save it. Commit the `build verified` checkpoint. Then start Phase 7. Review round 1
-reviews that commit.
+as `references/run-state.md` defines. Save it and start Phase 7 against the integrated HEAD.
 
 ## Phase 7: Code review
 
@@ -974,8 +923,8 @@ For each `<ROUND>` from 1 through `<CODE_REVIEW_CAP>`:
    `not verified` with the failure as its reason.
 6. When a retry also fails, record the lens in the round's `missing_lenses` and in the round review,
    and launch a fresh sandboxed worker for it before any later round. If both code-review lenses are
-   unavailable, record `no code review` as the stop reason, set `pr_draft` to true, and stop the
-   review loop. Record every missing security lens, then continue with the surviving lenses.
+   unavailable, record `no code review` as the stop reason. Retain and triage any available
+   findings before ending review. Otherwise continue with the surviving lenses.
 7. Read the browser screenshots yourself. A browser report without screenshots is not verified.
    Record the result as `browser_result` in the round record and in `browser_verification.result`.
 8. For each acceptance criterion the acceptance check recorded as `not verifiable here` because it
@@ -1023,7 +972,8 @@ Assess each surviving finding against the code and its reproduction.
 - Discard a finding that does not hold.
 - Accept a finding that holds.
 - Treat attribution and severity as evidence, not a verdict.
-- Fix every accepted finding unless the brief or plan explicitly excludes the work.
+- Fix accepted findings within the approved scope. Report conflicts in inherited work
+  separately. Only change that work when the approved task calls for it.
 
 If a required fix needs a human-owned decision that the approved task contract
 does not settle, follow the Human touchpoints rule.
@@ -1062,7 +1012,7 @@ For each fix:
 
 Record each wave in the round's `fix_waves`. Allow at most three fix waves in one review round.
 After the third failed wave, record each unresolved finding under Remaining in `summary.md`, record
-`fix waves exhausted` as the stop reason, set `pr_draft` to true, and stop the review loop.
+`fix waves exhausted` as the stop reason and stop the review loop.
 
 Set `review_fixes_applied=true` after any accepted fix, Medium included, merges and verifies in
 `<WT>`.
@@ -1095,7 +1045,7 @@ When `severe_fix_merged=false`, stop the review loop.
 6. Set `code_review_complete=true` in `run-state.json`.
 7. Confirm that the final round's stop reason is recorded.
 8. Update the manifest with the final round review and verification evidence.
-9. Commit the `code review complete` checkpoint. Phase 8 records that commit as `QA_HEAD`.
+9. Continue to Phase 8 on the verified implementation revision, retaining any recorded gaps.
 
 ## Phase 8: Final adversarial QA
 
@@ -1144,11 +1094,13 @@ Record the task, dispatch, worker identity, and any terminal metadata in the QA 
 
 On successful completion:
 
-1. Require a non-empty `<RUNDIR>/scratch/qa-findings.md`.
+1. Confirm `<RUNDIR>/scratch/qa-findings.md` covers this assignment at `QA_HEAD`. Resolve stale
+   or missing reports through the retry procedure. A valid `INCOMPLETE` verdict is evidence
+   of a coverage gap. Carry material gaps into `summary.md` and the readiness decision.
 2. Set `qa.dispatch_status` to `completed`. Keep `qa.status` as `pending` until triage, accepted
    fixes, and verification finish.
 
-On a confirmed worker failure, or a settled dispatch with a missing report, set `qa.dispatch_status`
+On confirmed worker failure or an unusable or missing report, set `qa.dispatch_status`
 to `failed`. Follow Orca Orchestration's recovery instructions and confirm no worker can still
 write before resetting the QA worktree to `QA_HEAD` and removing its untracked files. Retry once
 through Orca Orchestration with a sandboxed worker and record the returned identities.
@@ -1199,53 +1151,12 @@ For every fix wave:
 5. Start another wave if a finding still reproduces.
 
 Allow at most three QA fix waves. After the third failed wave, record each unresolved finding under
-Remaining in `summary.md` and set `pr_draft` to true.
+Remaining in `summary.md`.
 
 Set `qa.status` to `completed` and clear `qa.reason`. Record the final QA, fix, and verification
 evidence before Phase 9.
 
 ## Phase 9: PR
-
-### Finalise the run evidence
-
-Update `<RUNDIR>/summary.md` in the shape of `references/templates/summary-template.md`.
-Fill every section with the results so far. Leave `finished` as `pending`
-and record publication as pending in Outcome.
-
-Write `<RUNDIR>/review.html` using `references/templates/review-template.md`. Show approved versus
-delivered behaviour, design deviations, stable decision and finding IDs, selected visual evidence,
-reviewed and verified code revisions, missing coverage, and remaining work. Link the approved brief,
-plan, and round reviews. Copy selected screenshots into `plan/assets/` with provenance, without
-changing assets referenced by an approved document. This page supports PR review and adds no
-pre-PR approval gate. Link it from `summary.md`.
-
-Run this command:
-
-```bash
-git -C <WT-PATH> status --porcelain -- . ':!.agents/orca/orchestration'
-```
-
-It must return no output. The pathspec excludes the run folder because its committed files change
-between checkpoints.
-
-### Publish the branch and PR
-
-In the PR description, identify code changes that received verification but no
-subsequent code review. State which checks covered those changes.
-Include any missing review lenses and unverified acceptance criteria.
-When `pr_draft` is true, ask the `{pr-skill}` for a draft PR, and open the description with each
-item under Remaining in `summary.md`, its evidence, and why it remains.
-
-1. Push `<RUN-BRANCH>`. It is the only branch that may reach the remote.
-2. Open the PR through the mapped `{pr-skill}` against the base branch.
-
-Use this sign-off instead of the PR skill's sign-off:
-
-```markdown
----
-:space_invader: Built with Orca + {display names of every model that produced or fixed code in the
-PR, deduplicated; omit effort levels}
-```
 
 ### Tear down run resources
 
@@ -1263,20 +1174,75 @@ Use only handles and ids recorded in `run-state.json`.
 6. Set `cleanup.status` to `complete` when no removable resource remains. Otherwise set it to
    `partial` and record every unresolved dispatch id, terminal handle, or worktree id.
 
-### Record PR state
+### Decide PR readiness
 
-1. Set `run-state.json` status to `pr`.
-2. Record the PR URL in the manifest, `summary.md`, and `review.html`.
-   Set the summary's `finished` timestamp.
-3. Commit the `PR opened` checkpoint. Leave the exclude entry in place.
-4. Push `<RUN-BRANCH>`.
-5. Report:
-   - the PR URL;
-   - what the PR contains;
-   - what code review fixed;
-   - what QA fixed;
-   - what remains unfixed and why;
-   - what remains unverified.
+Judge whether the delivered behaviour, verification evidence and review coverage justify
+a ready PR. Open a draft if material work remains, significant findings are unresolved or
+gaps leave material uncertainty about correctness or safety. Consider the coverage actually
+achieved, including security and QA. A missing worker alone does not decide readiness.
+
+Set `pr_draft` once and explain the decision in `summary.md`. Distinguish completed worker
+assignments from what they verified. Identify missing lenses, unverified criteria and any
+fixes that received verification without further review.
+
+### Finalise and commit the run record
+
+1. Finish `summary.md` and `review.html` using the templates. Record the implementation HEAD,
+   delivery outcome, evidence and remaining work. Link the approved brief, plan and reviews.
+   Copy selected, redacted visual evidence into `plan/assets/` with provenance. Preserve
+   approved bytes and recheck document and asset receipts. Resolve any necessary change to
+   approved material through the approval rules.
+2. Confirm no worker can still write, the expected branch and implementation HEAD are checked
+   out, and the worktree and index are clean. Set `status` to
+   `ready_for_pr` and save `run-state.json` as the delivery snapshot. Never stage, unstage or
+   commit unrelated changes. Resolve an unexpected dirty state before continuing.
+3. Stage only these files from this run by explicit path, using `git add -f --` for ignored files:
+   - `run-state.json`, `summary.md` and `review.html`
+   - the approved brief and plan, their referenced assets and selected final review images
+   - completed `review/review-r<ROUND>.md` files and `review/qa-review.md` when present
+
+   Keep task packets and reports, `timeline.md`, `run-page.html`, raw screenshots and
+   `scratch/` local. Inspect the full staged diff, file list and images for sensitive data
+   and unintended changes. Resolve discrepancies before committing.
+4. Commit the selected artefacts together in the repository's style. Check the commit against
+   the selected files. Confirm the implementation is unchanged and the worktree is clean.
+   Leave the exclude entry in place. Freeze tracked artefacts here.
+
+### Publish and verify the PR
+
+Use `{pr-skill}` to publish only `<RUN-BRANCH>` and verify the remote HEAD against the final
+commit before opening the PR against `base_ref`. Supply the readiness decision, approved
+intent, verification evidence, unreviewed fixes, missing coverage and remaining work.
+Lead a draft description with the material blockers, evidence and reasons.
+
+Use this sign-off instead of the PR skill's sign-off:
+
+```markdown
+---
+:space_invader: Built with Orca + {display names of every model that produced or fixed code in the
+PR, deduplicated; omit effort levels}
+```
+
+Verify the actual PR, including its source, target, draft status and final head SHA. Resolve
+errors within existing authority. On uncertainty, look up the remote branch and matching PR
+before retrying. If blocked, retain the run, record the problem locally and tell the human
+what remains. Never rebase, force-push or change targets to resolve a publication error.
+
+After PR verification, save `scratch/publication.json` as defined in `references/run-state.md`.
+Append the outcome to the local timeline and render the local page. Make no further commits
+or pushes. The optional comment below is the only subsequent publication.
+
+### Deferred simplifications
+
+Recheck the simplification worker's deferred proposals against the delivered code. Drop
+obsolete ideas, duplicates, nits and anything already covered in the PR. If any remain,
+post one sanitised comment on the verified PR headed `## Deferred simplifications`.
+Give each location, proposed improvement, benefit and reason for deferral. Include a brief
+example or diff only when it helps. Keep these suggestions out of the PR description.
+
+Check existing comments before retrying and verify the posted comment. If posting fails,
+report the limitation without treating the PR as failed. Return the PR URL, what changed,
+what review and QA fixed, remaining risks and anything unverified.
 
 ## Failure handling
 
@@ -1318,7 +1284,7 @@ Continue every task that does not depend on the failed task through dispatch, co
 verification, and merge. When no build task merges, run the abort routine with status `failed`.
 Otherwise continue the run: record each acceptance criterion that only failed tasks cover as
 `not met` with reason `task failed`, create no fix task for it, list it under Remaining in
-`summary.md`, and set `pr_draft` to true.
+`summary.md` and consider its impact in Phase 9.
 
 ### Pause for a critical decision
 
@@ -1332,10 +1298,13 @@ Use this routine also when Orca Orchestration requires explicit human authorisat
 3. Hold every task the decision affects. Collect, verify, merge, and dispatch every other task as
    normal.
 4. When nothing else can progress, set `status` to `awaiting_input`, save the run record, and present
-   the question in the conversation. Commit the `awaiting decision` checkpoint only when the
-   checkpoint rule permits it. Keep every terminal and worktree.
-5. When the human answers, record the answer in the decision entry and as a `C-n` constraint in the
-   brief, update the affected agent tasks, set `status` to `active`, and release the held tasks.
+   the question in the conversation. Keep every terminal and worktree.
+5. Record the answer and its consequences in the decision entry. For operational decisions,
+   follow the relevant recovery procedure. For choices within the approved plan, update the
+   affected tasks. Leave approved documents untouched in both cases.
+6. For changes to the approved contract or plan, follow Planning artefacts and revisions.
+   Return to Phase 2 for brief changes. Release affected tasks only when their prerequisites
+   and approvals are current. Set `status` to `active` when work resumes.
 
 An explicit cancellation runs the abort routine with status `blocked`.
 
@@ -1365,9 +1334,8 @@ Then:
 6. Complete `summary.md` in the shape of `references/templates/summary-template.md`. Set `finished`
    and fill every section.
 7. Update `run-state.json`.
-8. Commit the `run failed` or `run blocked` checkpoint only when the checkpoint rule permits it.
-   If a worker can still write, leave the run record on disk and report the unresolved worker.
-9. Report the failure or blocker to the human.
+8. Retain the run record locally. Report the failure or blocker and any unresolved workers
+   to the human. Do not commit or publish the run record.
 
 ### Detect an infeasible plan
 
@@ -1407,9 +1375,15 @@ the Orca worktree whose path holds `.agents/orca/orchestration/<RUN>/run-state.j
 `<RUNDIR>` as Phase 0 step 8 does. Stop when the worktree or `run-state.json` does not exist, or
 when the recorded status is terminal.
 
-Load the run mechanics as Phase 0 step 1 requires. Then read the following artifacts completely and
-in order. Use `run-state.json` to skip artifacts from steps not yet reached. Recover missing
-artifacts from completed steps before continuing.
+Load the run mechanics as Phase 0 step 1 requires. For `ready_for_pr`, reconcile the delivery
+snapshot, Git HEAD, remote branch and any matching PR before continuing Phase 9. Finish an
+interrupted artefact commit only if missing, checking the staged paths against the allowed set.
+Reuse an existing verified commit and PR. Resolve only unfinished publication steps, including
+the optional comment. Leave the snapshot unchanged and record recovery in the local timeline.
+Return after handling publication.
+
+For earlier phases read the following artefacts completely and in order. Use `run-state.json`
+to skip steps not yet reached. Recover missing artefacts from completed steps before continuing.
 
 1. `run-state.json`;
 2. `summary.md`;
