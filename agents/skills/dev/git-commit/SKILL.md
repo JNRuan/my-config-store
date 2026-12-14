@@ -1,75 +1,117 @@
 ---
 name: git-commit
-description: "Create git commits: stage what was asked, detect the repository's commit style from its history, and draft the message in that style (Conventional Commits, Scoped Commits, or Plain Commits; scoped is the default when unclear). Use when asked to commit, stage and commit, or draft, rewrite, or suggest a commit message."
+description: >-
+  Draft or revise commit messages in the repository's style. When asked
+  to commit, group related changes, preserve partial staging and verify
+  the resulting commits.
 ---
-## Message drafts
 
-For a message draft, read the requested diff, sample the repository's commit style, and
-follow Style detection and Shared message rules below, including the matching style reference.
-Return the message without staging or committing. Use the Workflow below only when asked to commit.
+# Git commit
 
-## Workflow
+For a wording request, review the selected diff and return the message
+without staging or committing. Create commits only when authorised.
+Honour existing authorisation. Pushing and rewriting history each need
+their own authorisation.
 
-Existing authorisation to commit remains sufficient.
+## Select the work
 
-**Commit exactly what the user staged or asked to commit.** When scope is ambiguous
-(e.g. the user said "commit my changes" with both staged and unstaged work present, or nothing staged),
-ask which to include and wait for an answer. Stage anything the user asked to commit that is not yet staged.
+Check the repository, branch, HEAD and `git status --short`. Inspect
+`git diff --cached`, `git diff` and relevant untracked files separately.
+Record which unrelated changes are staged, including partial files.
 
-1. Run `git status`, `git log -30 --no-merges --pretty=%s`, and `git diff --cached --stat` to inspect what is staged and sample the repository's existing commit style.
-2. Classify the style with **Style detection** below, then read the matching reference: [`references/conventional.md`](references/conventional.md), [`references/scoped.md`](references/scoped.md), or [`references/plain.md`](references/plain.md).
-3. Read the full diff of the selected changes and draft the message in the detected grammar,
-following the shared rules below.
-4. Commit only the selected changes. Preserve unrelated changes and their staging state,
-including partial staging. Use the command below only when the index contains exactly the
-selected changes:
+Follow the caller's explicit selection first. Otherwise use the work
+established by the current task, or the index for a request about staged
+changes. An empty index alone is no reason to ask. Ask when plausible
+selections differ materially or edits overlap and ownership is unclear.
 
-```bash
-git commit -m "<subject>"
-```
+## Choose the commits
 
-When the message needs a body or trailers, use a heredoc so blank lines and quoting survive:
+Default to a single commit for the requested work. Keep related implementation,
+refactoring, tests and documentation together, even across components or layers.
 
-```bash
-git commit -m "$(cat <<'EOF'
-<subject>
+Split only when the work contains genuinely independent changes that someone
+would reasonably want to review or revert separately. When in doubt, keep
+them together.
 
-<body>
-
-<trailers>
-EOF
-)"
-```
-
-5. Verify with `git log -1`: pre-commit hooks can rewrite or reject the message.
+Respect the caller's grouping and any workflow checkpoints. Avoid separate
+commits for intermediate attempts or formatting that belongs with the change.
 
 ## Style detection
 
-Decide which grammar the repository uses, in this order:
+Use the user's requested style first, then the repository's declared rules
+in its contribution guide or commit tooling. Otherwise sample recent subjects
+with `git log -30 --no-merges --pretty=%s`. On an unborn branch, skip the log.
 
-1. **The user names a style**: use it.
-2. **The repo declares one** (CONTRIBUTING.md, commitlint or semantic-release config): read and follow it.
-3. **Infer from the sampled subjects**:
-   - a clear majority start with a Conventional type prefix — `feat`, `fix`, `chore`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `revert` — optionally with `(scope)` and/or `!` before the colon → conventional;
-   - a clear majority start with any other `<scope>:` prefix → scoped;
-   - a clear majority have no prefix → plain.
-4. **Empty history, mixed signals, or anything genuinely unclear** → scoped. Scoped is the default; it takes this role only when no better evidence exists.
+Read the reference for the selected style. When inferring it, use the clear
+majority in the sample.
+
+- [Conventional](references/conventional.md) for type prefixes such as
+  `feat:`, `fix(api):` or `refactor!:`.
+- [Scoped](references/scoped.md) for other area prefixes such as `billing:`.
+  Use this fallback for mixed or empty history.
+- [Plain](references/plain.md) for subjects without prefixes.
 
 ## Shared message rules
 
-- **Write for a reader who knows the codebase and never saw the session.** Use the names the
-  code and the log already use. Refer to work by what it changes. Phase, step, task, and
-  iteration labels from the session stay out of the message.
-- **Subject ≤72 chars total**, imperative mood ("add", not "added"), lowercase first letter unless the style reference or the project's log shows otherwise, no trailing period.
-- **The description completes "This commit will …"** and states the change in behaviour, for
-  example `stop the list rewriting its URL on every render` rather than
-  `add a ref guard to the URL effect`.
-- **Default to a subject only.** Before adding a body, ask whether it provides important context
-  the subject cannot convey. If not, omit it. Keep any body within 500 characters total, wrapped
-  at ~72 characters per line. The limit is a ceiling, not a target.
-- **A body states the cause, then the change.** First what was wrong or missing, with the
-  concrete symptom such as the error text or the triggering condition. Then what the code does
-  now. Leave what the diff shows to the diff.
-- **Trailers** for non-obvious metadata (tickets, co-authors); their exact form is style-specific — see the reference.
-- **Mark breaking changes**; the marking mechanism differs per style — see the reference.
+Write for a developer who knows the codebase and never saw the session.
+Use the project's names. Leave out agent tasks, phases and iterations.
 
+- Write an imperative subject of at most 72 characters, without a trailing
+  full stop. Follow the selected style for capitalisation and prefixes.
+  The description should complete “This commit will …”.
+- Say what changes for the user or caller. Prefer `stop the list rewriting
+  its URL on every render` to `add a ref guard to the URL effect`.
+- Default to a subject alone. Add a short body when the cause, constraint
+  or trade-off would be hard to recover from the diff. Explain the reason
+  and the change. Wrap prose at about 72 columns.
+- Mark breaking changes and format trailers according to the reference.
+  Use only established ticket IDs, authors and required attribution.
+
+## Editorial review
+
+Read the full diff for each proposed commit. Give one independent subagent
+the messages together, each paired with its own diff, plus the relevant
+style rules. Omit the implementation conversation. Keep the editor read-only.
+
+Ask the editor to explain what each commit does from the message alone,
+then compare that reading with the diff. Flag unclear wording, missing
+changes and unsupported claims. Return tighter wording where it helps.
+Use `writing-standards` when available.
+
+Check revisions against the selected changes yourself. If delegation is
+unavailable, do the same pass directly. Preserve exact caller-supplied
+messages and fixed checkpoint formats without an editorial round.
+
+## Create and verify each commit
+
+1. Choose how to isolate the patch before staging. Preserve existing
+   staging decisions and add only selected hunks. With unrelated changes
+   staged, reserve `--only` for whole files. Git takes named paths from
+   the working tree, including unstaged edits. If you cannot isolate
+   the selection safely, explain the overlap and ask before proceeding.
+2. Immediately before committing, check HEAD and the exact proposed patch.
+   For an index commit, inspect `git diff --cached`. For whole paths,
+   inspect `git diff HEAD -- <paths>` after staging any new files.
+   Resolve unexpected differences before proceeding. Skip empty groups.
+   If nothing qualifies, report that and stop.
+3. Pass the message as literal data. For an index containing exactly the
+   selected changes, use a quoted heredoc.
+
+   ```bash
+   git commit -F - <<'COMMIT_MESSAGE'
+   <reviewed message including any body and trailers>
+   COMMIT_MESSAGE
+   ```
+
+   For the whole-file case with other paths staged, use
+   `git commit -F - --only -- <paths>` with the same literal input.
+
+4. If a hook or signing step fails, inspect the error and any changes it
+   made. Recheck HEAD and staging before retrying. Keep checks and signing
+   enabled. Never amend an earlier commit as automatic recovery.
+5. Inspect `git show -1 --format=fuller --patch HEAD` and the remaining
+   status and diffs. Confirm the new commit has the intended parent,
+   message and changes, and unrelated hunks retain their staging state.
+   Stop before further commits or a push if anything differs unexpectedly.
+
+Report each commit's short SHA and subject, plus any work left out.

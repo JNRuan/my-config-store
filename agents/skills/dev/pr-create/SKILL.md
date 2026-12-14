@@ -1,232 +1,213 @@
 ---
 name: pr-create
 description: >-
-  Draft a PR description or create/update a pull request via `gh`. Use when the user asks to create,
-  open, or update a PR, or to write a PR description or summary. Writing requests produce a draft;
-  create, open, or update requests authorise publication.
+  Draft a PR description in chat, or use `gh` to create or update a
+  pull request on GitHub. Use for PR summaries, draft PRs and publication.
 ---
 
 # PR Create
 
-Draft a pull request description from the current branch's changes. Requests for wording use
-[Summary-only mode](#summary-only-mode). Requests to create, open, or update a PR authorise
-publication. Earlier authorisation to publish remains sufficient.
+Use [Summary-only mode](#summary-only-mode) for wording requests such as
+“draft a PR description”. Use [Creating the PR](#creating-the-pr) for
+requests to create, open or update a PR, including “open a draft PR”.
+Honour existing publication authorisation. If intent is unclear, return
+the wording in chat.
 
-Before drafting, load the `technical-writing` skill and apply its prose guidance.
-Follow this skill's rules for PR structure and content.
+Use `writing-standards` for prose when available. Follow this skill's rules
+for PR structure and content. If a writing skill is missing, continue
+with the guidance below.
 
-## How to gather context
+## Establish the target
 
-### Repository safety check
+Check the repository root, branch, HEAD and remotes in the worktree that
+will run Git. Use that root throughout. Identify the target GitHub repository
+and the source repository and branch, including any fork. Never print
+credentials from remote URLs.
 
-Before reading commits or diffs, verify the repository from the same tool that will run the git
-commands:
+### Find the PR before drafting
 
-1. Run `git rev-parse --show-toplevel && git branch --show-current && git remote -v` in a single
-   call
-2. Confirm the repo root, branch, and remote match the user's intended project
-3. If any value looks wrong, stop and ask the user before continuing
-4. For tools that may run from a different default cwd, run every git command as
-   `git -C <verified-repo-root> ...`
+For a named PR, use `gh pr view` with the number or URL and the fields
+below plus `state`. Confirm the PR is open before editing. Otherwise
+query the target repository for open PRs from the source branch.
 
-Do not trust the chat/session cwd alone. The command runner's cwd is the source of truth.
-
-### Repository PR template
-
-Before choosing a structure, check whether the repo defines its own PR template:
-
-- `.github/PULL_REQUEST_TEMPLATE.md` or `.github/pull_request_template.md`
-- `PULL_REQUEST_TEMPLATE.md` at the repo root or under `docs/`
-- multiple templates under `.github/PULL_REQUEST_TEMPLATE/`
-
-If one exists, fill it in and follow its sections instead of the default structure below. If several
-exist, pick the best fit for the change or ask the user. If none exists, use the default structure.
-
-### Branch diff
-
-1. Determine the base branch: use the user's specified base first; otherwise an existing PR's base
-(`gh pr view --json baseRefName`); otherwise the remote's default branch
-(`gh repo view --json defaultBranchRef` or `git symbolic-ref refs/remotes/origin/HEAD`);
-otherwise `main`.
-2. If the current branch is the base branch, stop and ask which branch the PR should be created from
-3. Run `git log <base>..HEAD --oneline` to see all commits
-4. Run `git diff <base>...HEAD` to read the actual diff: understand what changed, not just which
-   files. Three dots diffs from the merge-base, matching GitHub's PR view. For large PRs, run with
-   `--stat` first, then read the full diff.
-5. Read changed files for additional context if the diff alone doesn't tell the full story
-6. Check `git status --short` separately and distinguish uncommitted working-tree changes from the
-   PR branch
-
-If `<base>...HEAD` has no commits or diff, do not invent a PR summary from unrelated working-tree
-changes. Ask whether the user wants a working-tree summary instead.
-
-## Summary structure
-
-Use this when the repo has no PR template of its own. The PR **title** is separate from the body: it
-goes in GitHub's title field, so don't repeat it as a heading inside the body.
-
-```
-## Summary
-
-<1-3 paragraphs max describing the PURPOSE of the PR: why it exists, what goal it achieves. Prefer
-one paragraph where possible. This frames the motivation, not the implementation.>
-
-<Optional: the smallest visual that shows the shape of the change. See Visuals.>
-
-## Risk
-
-<Include only when the change is hard to roll back or could break something beyond the code it
-touches.>
-
-- Door: <one-way or two-way>. <For a one-way door, what makes rollback hard: data migrations,
-  deletions, published contracts.>
-- Blast radius: <what could break and for whom, e.g. layout shift, consumers of a changed API,
-  mobile.>
-
-<List breaking changes first when there are any: removed/renamed exports, changed API or schema
-shapes, migrations, behavioural shifts that affect consumers. Lead with the most disruptive item.>
-
-## Changes
-
-<Short bullet list of what was done. Each bullet is a single line. Always group related changes
-under sub-headings when the PR spans multiple areas unless the PR is small and can be described by 5
-or fewer bullets.>
-
-<Name anything a reviewer would expect in this PR that was left out on purpose, and why.>
-
-<Name each known issue left unfixed, with the reason.>
-
-## Evidence
-
-<Include only when the session captured it. Show the behaviour before and after: a screenshot pair
-for a visual change; otherwise the test or command output that failed before and passes now, with
-the test's steps as pseudocode. Reference each image by its absolute local path, with alt text that
-says what it shows.>
-
-## Test plan
-
-<A short checklist for validating the PR as a whole, not a check for every change. Include relevant
-checks such as typechecking, linting, builds, automated tests, browser verification, or human
-testing of affected features. Name the behaviour to verify for browser and manual checks. Only tick
-items actually run and verified in this session.>
+```bash
+gh pr list --repo "$repo" --state open --head "$branch" \
+  --json number,url,baseRefName,headRepositoryOwner,headRepository,headRefName,headRefOid,isDraft,title,body
 ```
 
-Treat the structure as flexible, not fixed: include a section only if it helps the reviewer
-understand or verify the change, and drop any that would be empty or just restate what's already
-clear (e.g. omit Risk when the change is easy to roll back and self-contained, omit Evidence when
-nothing was captured, omit per-area grouping on a single-area PR).
+Match the head owner and repository as well as the branch. Honour an
+explicit base. Use the matching PR number throughout. Resolve ambiguity
+before publication. A failed lookup does not establish that no PR exists.
+Keep the error visible. Create only after a successful lookup finds no
+match and the caller authorised creation. An update request alone cannot
+open a replacement PR.
+
+Read the existing title and body before writing. Retain relevant decisions,
+issue links, human notes, checklists, validation results and accurate images.
+For an edit limited to PR wording, use the published head. Do not push
+local commits with a description edit.
+
+If GitHub access fails, stop publication. Return a local draft when
+the comparison is available and explain what could not be verified.
+
+### Read the committed change
+
+1. Use the requested base, then the existing PR's base, then the target
+   repository's default branch. Resolve the base and intended head to
+   commit IDs. Use the published tip for PR wording edits and the local
+   tip for branch drafts or publication. Never target the source branch
+   as its own base in the same repository.
+2. Read `git log <base>..<head> --oneline` and `git diff <base>...<head>`.
+   For large changes, start with the stat and read the patch in groups.
+   Read surrounding code at the reviewed revision. Exclude local edits
+   identified by `git status --short`.
+3. If the revisions cannot be resolved or the comparison is empty, say
+   so and stop. Never substitute unrelated working-tree changes.
+
+## Write for the reviewer
+
+Before drafting, read [Which changes get figures](references/diagrams.md#which-changes-get-figures)
+and decide whether diagrams would help. If they would, follow the reference
+to choose, draw and verify each figure.
+
+Follow the applicable PR template from the repository root, `.github/`
+or `docs/`, including their `PULL_REQUEST_TEMPLATE/` directories. Honour
+caller requirements such as outstanding issues at the top of a draft PR.
+
+Keep the title separate. Use an imperative description of the whole change,
+usually under 70 characters. Follow repository title conventions, including
+type prefixes where used. Check recent merged PR titles if unclear.
+
+Use the project's domain terms. Explain what the change delivers and why
+it matters to someone who did not follow the work. Leave out agent logs
+and planning artefacts unless they are themselves the change.
+
+### Test plan
+
+Include only meaningful checks outside automatic CI. For each manual,
+browser or integration check, describe the action and expected outcome.
+Tick it only when evidence confirms the result for the reviewed changes.
+Omit the section when no additional verification is warranted. If the
+template requires it, say that no additional checks are needed.
+
+Keep automatic CI checks out of the checklist. Mention known failures or
+skipped checks under risks or known issues when they affect the review.
+Do not rerun checks or wait for CI just to write a PR.
+
+### Default structure
+
+When there is no template, use the sections that help a reviewer. Omit
+empty or repetitive sections.
+
+- **Summary.** Lead with the user outcome or problem solved. Flag breaking
+  changes here. Put any [figures and code map](#visuals) immediately after
+  the opening paragraph, before Risk and Changes.
+- **Risk.** Lead with the most disruptive change. Explain who is affected,
+  deployment order and what makes rollback difficult when relevant.
+- **Changes.** Group related behaviour. Explain important decisions,
+  deliberate exclusions and known issues left unfixed, with reasons.
+- **Evidence.** Use available examples, before-and-after images or brief
+  results that demonstrate the change. Redact sensitive details.
+- **Test plan.** Include the [additional checks](#test-plan) when relevant.
 
 ## Visuals
 
-Add a visual when the change has a shape a reviewer would otherwise rebuild in their head. Pick the
-smallest view that makes the point, place it next to the sentence it supports, and keep only the
-calls, files, states, and boundaries the reviewer needs. One visual is usually enough.
+A [code map](references/diagrams.md#the-step-table) can stand alone.
+Prefer the optional `archify` skill for rendered figures.
 
-- Logic or an algorithm: pseudocode.
-- Runtime control flow: an indented call tree.
-- UI structure: a component tree with the state and module boundaries that matter.
-- File responsibilities or a broad refactor: a shallow file tree with one-line comments.
-- Interaction or data flow between parts: a Mermaid `sequenceDiagram` or `flowchart`.
-- What changed inside an existing shape: a `diff` sketch of that shape, for example:
+When diagrams help, use this order under Summary. Follow the repository's
+template if it specifies another location.
 
-```diff
- submitForm
-   createSession
-     persistPrompt
-+    expandSkillMention
-     launchAgent
-```
+1. **Feature explanation.** Show what changes for the user or caller.
+   Place any supporting decision table immediately after the caption.
+2. **Code walkthrough.** Follow the caption with the matching step table.
+   For infrastructure-only changes, show the resources and boundaries instead.
+3. **Optional third figure.** Include it only when it answers a question
+   the first two leave open.
 
-## PR title guidelines
+Use at most three diagrams per PR. Start each figure with
+`### Figure N. <what the change does>`, followed by the diagram and a
+one-line caption. Use the heading as the image's alt text.
 
-- Keep under 70 characters
-- Use imperative mood ("Add blog navigation" not "Added blog navigation")
-- Summarize the whole PR, not just one change
-- Don't prefix with type tags like `feat:` by default; that's for commits. But follow the project's
-  convention when its PR titles use them (e.g. squash-merge repos where the PR title becomes the
-  commit subject); check recent merged PRs (`gh pr list --state merged --limit 10`).
+## Sign-off
 
-## Writing principles
+Use the caller's or repository's sign-off when supplied. Otherwise end
+with one horizontal rule and `:space_invader: Built with <harness> + <models>`.
+Use verified display names for models that contributed to the implementation.
+List each once and omit effort levels. Omit unknown components and use
+`:space_invader: PR created by Agent` if attribution is unknown.
 
-- Describe the delivered changes, not the process used to produce them. Omit run, orchestration, and
-  specification artefacts unless creating or updating those artefacts is itself the purpose of the
-  PR. They may inform the description without being discussed in it.
-- Summary paragraphs are about intent: what problem is being solved or what goal is being achieved.
-  "Overhauls the blog to support category browsing and improve discoverability" is good. "Added
-  filters, changed routing, updated SEO" is bad; that's just restating the bullets.
-- If the change breaks existing consumers (removed exports, changed API shapes, renamed public
-  interfaces), lead with that in the Risk section, and flag it in the Summary.
-- Open directly with what the change does: the PR is already the context.
-- Use the project's domain terms from `CONTEXT.md`/`GLOSSARY.md` when one exists.
-- Write in plain prose; don't decorate with bold, emoji, or badges.
-- Lead with the change, not the file. "Statically generated category routes with client-side
-  filtering via react-query" adds useful context. "Updated `[[...slug]].tsx`" does not.
-- Include implementation details only when they help explain the change.
-- Prefer one strong sentence over two weak ones.
+Keep accurate attribution when editing an existing PR. A wording edit
+does not make the editor an implementation author.
 
 ## Editorial review
 
-Before returning or publishing a PR description, have a subagent review the final title and body,
-including any material retained from an existing PR.
+Give one independent editorial subagent the final title, body, template,
+verified facts and required disclosures. Include any figures and code map
+in the same pass. Omit the implementation conversation.
+Ask whether a new reader can understand the purpose, changes, risks and
+validation. Have the editor return revised wording and flag unsupported
+claims. Preserve links, required sections and attribution. The editor
+must not change files or publish.
 
-1. Give it the draft, repository PR template, and this skill's structure and content rules.
-   Leave out the implementation conversation so it reads the description as a fresh reviewer.
-2. Ask it to load `writing-standards`, `technical-writing`, and `unslop`. Check whether the purpose,
-   changes, risks, and validation are understandable without the session history. Cut repetition
-   and needless detail while preserving important facts, links, and required sections.
-3. Have it return revised wording and flag unclear claims rather than invent explanations.
-   It reviews prose only and must not edit files or publish the PR.
-
-Resolve flagged questions and verify the revised wording against the diff and recorded evidence
-before using it.
-
-## PR signoff
-
-Append this sign-off as the final lines of the PR body:
-
-```markdown
----
-:space_invader: PR created by Agent
-```
-
-## Creating the PR
-
-For create mode, write the body to `/tmp/pr-body-{branch-slug}.md` using the Write tool (e.g.
-`/tmp/pr-body-fix-auth-flow.md`), then:
-
-1. **Ensure the branch is pushed.** If it has no upstream, push it:
-   `git -C <root> push -u origin HEAD`.
-2. **Check for an existing open PR** for this branch:
-   `gh pr view --json number,url,state,body 2>/dev/null`. `gh pr view` also resolves closed and
-   merged PRs, so check `state`:
-   - **No PR, or state is not `OPEN`** → open one:
-     `gh pr create --base <base> --title "<title>" --body-file <body-file>`. Add `--draft` when the
-     request asks for a draft PR.
-   - **State is `OPEN`** → retain relevant decisions, issue links and validation notes from the
-     existing body in the draft, then update its title and body:
-     `gh pr edit --title "<title>" --body-file <body-file>`
-
-   When the body references images, add one `--attach <path>` per image to either command, using
-   the same path the body uses. `gh` uploads each file and rewrites its reference. On an update,
-   attach only images that are new or changed.
-3. Read the body back with `gh pr view --json body --jq .body`. Each image reference points at a
-   `user-attachments` URL and no local path remains.
-4. Report the PR URL.
-
-If `gh` is not installed or not authenticated, report it and fall back to Summary-only mode so the
-work isn't lost.
+If delegation is unavailable, do the pass yourself. Check the final wording
+against the diff and evidence. Redact secrets and personal data from prose,
+output and images. Omit evidence that cannot be safely redacted.
 
 ## Summary-only mode
 
-In summary-only mode, run no push or `gh` create/edit commands. Instead:
+Return the title and paste-ready Markdown body in chat by default.
+Keep local image paths outside the body. List any images to attach
+separately. Never push, publish, edit a PR or upload attachments in this mode.
 
-- Write the body to `/tmp/pr-body-{branch-slug}.md` using the Write tool.
-- List the local path of each image the body references, so the user can add it in GitHub's editor.
-- Give the user the title, then copy the body to the clipboard with the platform's tool:
-  - macOS: `pbcopy < <file>`
-  - Linux (Wayland): `wl-copy < <file>`, (X11): `xclip -selection clipboard < <file>`
-  - Windows/WSL: `clip.exe < <file>`
+Write a file or replace the clipboard only when the caller requests it.
+For a clipboard request, copy the Markdown body and give the title separately.
+If the requested delivery method is unavailable, explain why and return the
+draft in chat.
 
-If no clipboard tool is available, skip copying and give the user the file path and copy command
-instead. Copying from the file (not from an inline code block) ensures clean formatting when pasted
-into GitHub's PR editor.
+## Creating the PR
+
+### Confirm the remote head
+
+For wording-only edits, use the PR's recorded head and skip the push.
+
+Before publishing a local branch, confirm that the branch and HEAD still
+match the reviewed work. Compare the intended commit with the remote
+branch using `git ls-remote --heads <source-remote> refs/heads/<branch>`.
+An upstream alone does not establish that the latest commit was pushed.
+
+If the branch is missing or behind, use a normal push to publish the
+reviewed commit within the caller's authorisation. Verify the remote SHA
+afterwards. Stop on lookup failure, divergence or a remaining mismatch.
+Never force-push or switch targets to make a PR succeed.
+
+### Publish and verify
+
+1. Write the reviewed body to a unique private temporary file such as
+   `pr-body-<branch-slug>-<unique-id>.md`. Pass the title as a literal
+   argument. For each new or changed image, reference its local path in
+   the temporary body and supply the same path with `--attach`. Keep
+   unchanged attachment URLs. If the command lacks attachment support,
+   replace new local references with text before publishing.
+2. Use the verified target and source. For a fork, qualify the head branch
+   with its owner where supported. Add `--draft` for a requested draft PR.
+
+   ```bash
+   gh pr create --repo "$repo" --base "$base" --head "$head" --title "$title" --body-file "$body_file"
+   ```
+
+   For an existing PR, edit by number. Pass only the requested fields.
+   Preserve the base and draft status unless explicitly asked to change them.
+
+   ```bash
+   gh pr edit "$number" --repo "$repo" --title "$title" --body-file "$body_file"
+   ```
+
+3. Read back the created or updated PR by URL or number with `gh pr view`.
+   Request the same JSON fields as the initial lookup plus `state`.
+   Confirm the target repository, open state, base, source repository,
+   branch, head SHA, draft status, title and body. Allow GitHub's attachment
+   URL substitutions. Check that uploaded images have remote URLs and no
+   local paths remain.
+4. Return the PR URL and any discrepancies. If publication is uncertain,
+   look up the PR before retrying to avoid duplicate PRs or uploads.
