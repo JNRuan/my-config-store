@@ -2,9 +2,9 @@
 
 ## Load when
 
-Read this file in Phase 7 round 1 when `browser_verification.policy` is `run`. Reuse it for a scoped
-rerun after a fix that changed UI files; then `<AFFECTED_PAGES>` and `<INTERACTIONS>` cover only
-what the fix touched.
+Read this file in Phase 7 round 1 when `browser_verification.policy` is `run`.
+Use it after fixes that can affect browser behaviour, including through backend changes.
+Scope the rerun to affected or uncertain pages and interactions.
 
 ## Required values
 
@@ -19,8 +19,8 @@ Resolve:
 - `<RUNDIR>`;
 - `<PASS>`: the number of browser verifications run so far in this run, plus one.
 
-`<INTERACTIONS>` and `<EXPECTED_RESULTS>` include every in-scope browser check from the plan's task
-verification requirements.
+On the first pass include every applicable browser check from the plan in `<INTERACTIONS>`
+and `<EXPECTED_RESULTS>`. On later passes cover affected or uncertain behaviour.
 
 The task is `browser-verification-<PASS>` and the report is
 `<RUNDIR>/scratch/browser-verification-<PASS>.md`.

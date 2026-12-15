@@ -19,8 +19,10 @@ Resolve:
 ## Dispatch template
 
 ```text
-Run /{adversarial-qa-skill} against the current branch and base commit <BASE_SHA>. The skill exists.
-Do not check for it. Attack the implementation through code-level and browser-based testing.
+Run /{adversarial-qa-skill} against the current branch and base commit <BASE_SHA>.
+Choose experiments that could expose material functional or security defects. Use the
+browser when a browser flow is affected, including non-visual behaviour. Report functional
+and security coverage independently, with material gaps and the reason for each.
 
 Context:
 - <BRIEF_PATH> is the task contract.

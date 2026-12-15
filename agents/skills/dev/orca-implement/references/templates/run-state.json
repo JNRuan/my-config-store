@@ -1,0 +1,114 @@
+{
+  "schema_version": 7,
+  "run_name": null,
+  "orca_run_id": null,
+  "source": null,
+  "started_at": null,
+  "phase": "setup",
+  "status": "active",
+  "base_ref": null,
+  "start_ref": null,
+  "base_sha": null,
+  "start_sha": null,
+  "plan_review_tier": "pending",
+  "run_complexity": "pending",
+  "code_review_cap": "pending",
+  "qa_policy": "pending",
+  "artifacts": {
+    "brief": "plan/brief.html",
+    "plan": "plan/plan.html",
+    "review": "review.html"
+  },
+  "approvals": {
+    "brief": null,
+    "plan": null
+  },
+  "approval_history": [],
+  "pr_draft": null,
+  "decisions": [],
+  "review_fixes_applied": false,
+  "code_review_complete": false,
+  "plan_review": {
+    "rounds": [],
+    "rounds_run": 0,
+    "stop_reason": null
+  },
+  "verification": {
+    "evidence": []
+  },
+  "browser_verification": {
+    "policy": "pending",
+    "result": null
+  },
+  "run_page": {
+    "title": null,
+    "goal": null,
+    "outcome": null,
+    "constraints": []
+  },
+  "integration_worktree": null,
+  "build_owned_task_ids": [],
+  "tasks": [],
+  "phase_dispatches": {
+    "scouts": [],
+    "fact_checks": [],
+    "acceptance_checks": [],
+    "browser_verifications": [],
+    "planners": [],
+    "critics": [],
+    "code_reviewers": [],
+    "security_reviewers": []
+  },
+  "review_rounds": [],
+  "qa": {
+    "status": "pending",
+    "reason": null,
+    "dispatch_status": "pending",
+    "verdict": null,
+    "output_dir": null,
+    "head": null,
+    "task_id": null,
+    "active_task_id": null,
+    "follow_up_task_ids": [],
+    "worker_handle": null,
+    "worktree_id": null,
+    "worktree_path": null,
+    "branch": null,
+    "terminal_handle": null,
+    "dispatch_id": null,
+    "superseded_dispatch_ids": [],
+    "report_path": null,
+    "review_path": null,
+    "accepted_findings": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0
+    },
+    "requested_model": null,
+    "requested_effort": null,
+    "observed_model": null,
+    "observed_effort": null,
+    "recovery_retries": 0,
+    "attempts": []
+  },
+  "resources": {
+    "browser_pages": [],
+    "terminals": [],
+    "worktrees": []
+  },
+  "cleanup": {
+    "status": "pending",
+    "remaining_dispatch_ids": [],
+    "remaining_terminal_handles": [],
+    "remaining_worktree_ids": [],
+    "remaining_browser_ids": []
+  },
+  "implementation_head": null,
+  "delivery_assets": [],
+  "revision": 0,
+  "problems": {},
+  "incidents": [],
+  "tooling": {},
+  "coordinator_commits": [],
+  "deviations": []
+}

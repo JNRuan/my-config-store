@@ -44,13 +44,14 @@ and observability evidence. Record the code-review cap, adversarial-QA policy, c
 outcome, and any missing lenses. Use the policy in `references/routing.md`.
 
 Leave run complexity and downstream policy fields `pending` before critique. After critique, set
-them from the reviewed plan and keep them synchronised with `run-state.json`.
+them from the reviewed plan. This is the original policy. The coordinator may increase
+coverage during implementation within existing authority.
 
 ## Requirements, acceptance criteria, and scope
 
-Carry requirements, criteria, scope exclusions, and constraints from the approved brief, preserving
-their meaning and `R-n`, `AC-n`, and `C-n` IDs and sources. Make them self-contained for workers.
-Every constraint has a verification method.
+Refer to the approved brief by stable `R-n`, `AC-n` and `C-n` IDs. Show how the
+design covers them. Repeat only details needed to understand the design and identify
+how to verify each constraint.
 
 Add a criterion only when the design needs one the brief does not state, such as an integration
 boundary. Continue the numbering and mark it as a plan-derived criterion with its rationale. Each
@@ -66,8 +67,9 @@ Settle human-owned decisions before approval rather than leaving them as open as
 ## Contracts
 
 Pin interfaces shared across tasks: signatures, schemas, routes, and types. Parallel tasks build
-against these as written. Only the coordinator changes a contract through the plan revision and
-approval process.
+against the current contract. Distinguish explicit human constraints from internal
+implementation choices. The coordinator may revise internal contracts and relay them
+to affected workers while preserving the approved behaviour.
 
 ## Project rules
 
@@ -106,7 +108,8 @@ For each task, provide:
 - Constraints and context: patterns, invariants, and background the builder needs.
 - Relevant existing code: files to read first and why, with `path:line` evidence.
 - Verification requirements: existing coverage to run, tests to add or update, edge cases, manual
-  checks, and browser checks. The coordinator runs browser checks after merge, not the builder. Describe behaviour rather than test code. Use `{test-skill}` to decide
+  checks, and browser checks. The coordinator runs browser checks after merge, not the
+  builder. Describe behaviour rather than test code. Use `{test-skill}` to decide
   which tests are useful.
 - Covers: the acceptance criteria this task satisfies.
 
@@ -124,9 +127,17 @@ must be relayed, integration checks after each merge, and post-merge validation.
 Cover cross-task boundaries and affected areas found during scouting, not only task-local tests.
 Give exact commands for final project checks, full suites, builds, and end-to-end scenarios.
 
+## Delivery and authority
+
+State the proposed PR source and target, inherited work, authorised setup and verification,
+external effects and any outstanding permissions. Make explicit human constraints clear.
+The coordinator may adapt implementation choices while preserving those constraints.
+
 ## Project tooling
 
 Record exact commands for Install, Build, Test, Lint, Typecheck, Format check, Format write, and
 Dev server with its port, using `none` where applicable. Record the repository's commit style
-and which setup steps actually ran in the integration worktree. Keep Format check and Format write separate: verification
-runs the check form, while the write form changes files. Workers copy commands without reinterpretation.
+and which setup steps actually ran in the integration worktree. Keep Format check and Format
+write separate: verification
+runs the check form, while the write form changes files. Workers copy commands without
+reinterpretation.

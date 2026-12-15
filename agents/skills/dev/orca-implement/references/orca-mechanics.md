@@ -4,13 +4,14 @@ This file defines the integration policy for `/orca-implement`. Use Orca Orchest
 and manage supervised workers. Load the `orchestration` skill and follow its instructions for
 assignment, messages, follow-ups, recovery, and cleanup. Use `orca-cli` for other Orca resources.
 
-Phase instructions own workflow, verification, retry limits, and resource ownership.
+Phase instructions own workflow and verification. Shared rules below cover retries and ownership.
 `references/routing.md` owns sandboxed launch commands. Orca Orchestration owns command syntax,
 response fields, and worker lifecycle mechanics.
 
 ## 1.0 Record run ownership
 
-1. Keep creation receipts until the manifest exists, then record resource identities as Orca returns them.
+1. Keep creation receipts until the manifest exists, then record resource identities as Orca
+   returns them.
 2. Use the manifest rather than deriving identifiers later.
 3. After an Orca restart, recover worker identities through Orca Orchestration using the recorded
    run and dispatch ids. Treat terminal titles as metadata, not proof of identity or ownership.
@@ -36,7 +37,7 @@ path. Preserve the sandbox requirements in `references/routing.md` during every 
    awaits workers. Reserve `awaiting_input` for a decision the human must make.
 3. Correlate messages with this run's recorded active Orca task and dispatch ids. Record messages
    for superseded attempts without applying them to the current attempt. Ignore other runs' mail.
-4. Resolve questions within the approved brief. Use the Human touchpoints rule for other decisions.
+4. Resolve questions within the approved brief. Defer decisions outside the delegated authority.
 5. Follow Orca Orchestration to inspect and continue stopped workers. Silence or a timeout alone
    does not authorise stopping or replacing a worker.
 6. Confirm success and check that the report belongs to the current assignment and revision.
@@ -55,14 +56,47 @@ Phase workers are scouts, fact checks, planners, critics, the acceptance check, 
 verification, reviewers, and QA.
 Builders follow Phase 5 and the rules for every worker below.
 
-1. For a worker in `<WT>`, record `<WT>` HEAD as `<H>`.
-2. Resolve every required value in the role context and task template. Include the
-   [browser testing](#browser-testing) instructions in browser verification and QA assignments.
-3. Launch the routed sandboxed terminal from `references/routing.md`, titled `<role>:<slug>`.
-   Record it as a run-owned terminal before assignment.
-4. Register that terminal and assign the task under this run through Orca Orchestration.
-5. Record the task, dispatch, and worker identities returned in the manifest. Record terminal
-   metadata only when Orca identifies a terminal. Confirm assignment through the startup receipt.
+1. For a worker in `<WT>`, record the shared HEAD as `start_head`. Resolve the role
+   context, skill names, unique report path and browser instructions where relevant.
+2. Create the Orca Task under the recorded Run with that spec. Use a stable pointer
+   to the generated packet for builders. For QA use the reserved output path below.
+3. Record the returned Task in its phase group, `tasks` or `qa`. Preserve the original
+   `task_id` and use `active_task_id` for the current Orca assignment.
+4. Use [the worker helper](#worker-helper), then [confirm delivery](#confirm-delivery).
+   Only register a terminal manually when reconciling an incomplete handoff or when
+   the installed CLI requires it. Follow the same routing and ownership rules.
+
+### Worker helper
+
+Use `scripts/dispatch.py` with the resolved local Orca executable. Record
+`requested_model` and `requested_effort` from routing first. Record the run-owned
+worktree in `resources.worktrees`. Phase reports use absolute paths in `scratch/`.
+
+```bash
+python3 "$SCRIPTS/dispatch.py" prepare "$RUNDIR" --task "$ID" --content "$CONTENT"
+python3 "$SCRIPTS/dispatch.py" start "$RUNDIR" --task "$ID"
+python3 "$SCRIPTS/dispatch.py" inspect "$RUNDIR" --task "$ID"
+python3 "$SCRIPTS/dispatch.py" collect "$RUNDIR" --task "$ID" --settled
+```
+
+`$ID` is the original recorded task ID. Use `prepare` only for builders and QA, after
+confirming setup. For QA use the reserved output procedure in Phase 8. For builders
+supply [assignment content](context/builder.md). Check the packet before `start`.
+
+`start` records the launch and terminal before making one supervised assignment. Inspect
+the receipt, including any `next` action. A pending handoff still needs confirmation.
+After delivery set `handoff=confirmed` via `run_state.py task`. `inspect` reads once
+and consumes no messages. Use Orca Orchestration for questions, delivery corrections,
+recovery and cleanup. Never run watchers or automatically replay unknown operations.
+
+After confirmed successful settlement inspect the report for this assignment and revision.
+Only then use `collect --settled`. Serialize helper mutations for a run. Workers still
+execute concurrently. For QA collect screenshots separately. When a failure
+is confirmed, record attempts and mark `handoff=settled`. Preserve old evidence and move
+any earlier report before collecting another. For authorised retries restore a failed
+builder to `ready` and keep its worktree. Use `start --retry-of <dispatch_id>` after
+preparing a fresh dedicated output if needed. Follow-ups with a new
+Orca Task retain their pipeline ID. Do not charge a correction for operational recovery.
 
 For every worker, including builders:
 
@@ -70,8 +104,38 @@ For every worker, including builders:
   resend a task or start a replacement while the previous operation's outcome is unresolved.
 - Before reusing a report path, confirm the previous writer stopped and move any old report
   to a unique path under `scratch/history/`. Update references to the archived report.
-- After one confirmed recovery failure, follow the current phase's failure path. Builders enter fix
-  or retry handling.
+- Record requested and observed model and effort separately. Use reliable runtime or worker
+  evidence, leaving unknowns null. Preserve attribution when an attempt changes.
+
+### Confirm delivery
+
+Check every assignment, retry and follow-up, including builders. Before yielding, account
+for every intended worker in the wave. Match each assignment to its Task, Dispatch and
+instructions. A terminal launch alone proves nothing about delivery. If a receipt is
+pending, follow its next action and check again on the next wake.
+
+Look for the worker acting on its assignment, such as reading the task packet, investigating
+the relevant code or asking a task-specific question. Use the receipt's next action and
+Orca's `worker-show` and bounded `worker-read` when needed. Follow Orca's wake protocol
+for pending work. Avoid polling, mandatory acknowledgements and raw terminal input.
+
+If the worker appears idle, check your own handoff first.
+
+- If you launched a terminal but never assigned the Task, use the existing terminal
+  with `dispatch.py start "$RUNDIR" --task "$ID" --existing` after confirming
+  `handoff=unassigned`. Avoid duplicate registration.
+- If a confirmed live Dispatch lacks instructions or is waiting at an empty prompt,
+  correct the packet if necessary. Use `orca orchestration send --to dispatch:<dispatch_id>`
+  to supply the task or prompt the worker to read its assignment. Check the receipt and
+  confirm the worker begins the intended work.
+- If `worker-start` or `send` returned an error, follow the CLI's recovery instructions
+  for that request. Do not treat an error as proof you omitted the assignment.
+- Outcome uncertain? Reconcile the request with Orca (`request-show` when available) and
+  check current work before sending anything again. A busy worker, pending permission,
+  quiet output or an unverified process is insufficient cause to restart.
+- If the worker still cannot begin, diagnose the blocker. Once safe to replace it,
+  restart with the assignment through [worker recovery](#60-recover-a-worker) and check
+  delivery again. Correcting an omitted handoff costs no retry or code fix cycle.
 
 Use Orca Orchestration to inspect worker status and output. Structured completion outcomes and
 designated report files are the result; status output alone is not.
@@ -100,19 +164,29 @@ Investigate unexpected changes in context. Resolve changes attributable to this 
 preserve unrelated or uncertain work and judge whether the reports remain trustworthy.
 Record material incidents and repeat affected checks as needed.
 
-## 6.0 Retry a phase worker
+## 6.0 Recover a worker
 
-For a confirmed failed attempt or a settled dispatch with a missing or unusable report:
+For a confirmed failure or unusable result, inspect the assignment, delivery and cause.
+Fix what you can within the approved brief. Continue the existing worker when appropriate.
+For settled success with missing evidence, request a follow-up under the sandbox policy below.
 
-1. Follow Orca Orchestration's recovery instructions. Confirm the previous worker stopped before
-   starting a replacement or closing its terminal. Leave unresolved resources intact.
-2. For execution failure, retry the same Task in its owning Run through a fresh sandboxed
-   terminal. Use the routed fallback when the model is unavailable. Keep panel roles distinct.
-3. For a settled success with unusable evidence, assign follow-up work under the sandbox policy
-   below. Record the returned identities and retain the previous dispatch id before collection.
+Allow up to **three retries after the initial attempt** per assignment, including replacements.
+Retry only when the cause has changed or a transient problem has cleared. Keep the assigned
+model and effort, subject only to the exception in `routing.md`. Record retries and preserve
+the count across restarts. Reconfirm delivery each time.
 
-Retry each worker once, subject to Orca Orchestration's recovery requirements and circuit breaker.
-The phase says what happens when the retry also fails.
+Before replacing a worker, confirm the previous writer stopped. Preserve its work, branch,
+reports and dispatch history. Retry a failed execution on the same Task in its owning Run with
+`--retry-of`,
+following Orca's recovery instructions, sandbox policy and circuit breaker. Never bypass a
+breaker or start a second writer to resolve an unknown outcome. Orca can stop a chain
+after three failed starts, before the workflow's retry allowance is exhausted. Follow
+[the circuit breaker procedure](recovery.md#handle-the-orca-circuit-breaker) then.
+
+If recovery cannot progress, record the gap and continue independent work. Apply the phase's
+coverage policy when the remaining evidence suffices. If essential work cannot continue,
+[interrupt the run](recovery.md#interrupt-a-run) for resumption. A completed report that
+identifies defects or incomplete coverage is evidence, not a worker failure.
 
 ## 7.0 Manage terminals and worktrees
 
@@ -122,7 +196,7 @@ The phase says what happens when the retry also fails.
   worktree's startup terminal until teardown and leave pre-existing resources alone.
 - Record the actual worktree id, path and branch. If creation is uncertain, reconcile the
   request using Orca's receipt or replay instructions before trying another create.
-  Diagnose confirmed setup failures and retry once when appropriate, preserving useful work.
+  For worktree setup failures, diagnose and retry setup once when appropriate. Preserve useful work.
   Follow the phase's failure path if recovery fails.
 - Let Orca release managed workers. Reuse conversations only through operations that preserve
   the sandbox. A normal dispatch message can reopen a closed worker. For a follow-up requiring
@@ -167,5 +241,6 @@ the behaviour that remains unverified for the coordinator's readiness decision.
 - Workers write under `<RUNDIR>` only to their designated files.
 - Enforce read-only workers through the read-only check above.
 - Builders and QA write reports and QA screenshots only in their assigned `<OUTPUT_DIR>`.
-  The coordinator collects these into the run record. QA experiments stay in its disposable worktree.
+  The coordinator collects these into the run record. QA experiments stay in its disposable
+  worktree.
 - Never merge the QA branch.

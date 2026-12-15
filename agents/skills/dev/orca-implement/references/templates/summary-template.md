@@ -2,7 +2,8 @@
 
 Write `<RUNDIR>/summary.md` in exactly this shape. The summary is the run narrative. It tells what
 happened. The manifest, plan, reviews, and reports hold the detail, so point to them rather than
-repeat them. Start it in Phase 0 and add to it as the run proceeds. Complete it before the final artefact
+repeat them. Start it in Phase 0 and add to it as the run proceeds. Complete it before the
+final artefact
 commit or when the run ends locally. `finished` records that time.
 
 ```markdown
@@ -23,12 +24,15 @@ evidence and review coverage. Publication occurs later and is recorded locally.
 
 For `no_change`, explain what already satisfies the approved outcome and cite the verification.
 
+For `interrupted`, leave `finished` pending and record the cause, attempts and next safe action.
+
 For a failed or blocked run: one paragraph giving the status, what the run attempted, and what
 failed, then a list of every preserved branch.
 
 ## Decisions
 
-Explain coordinator decisions that no other artefact records. Link to operational decisions
+Explain significant deviations from the plan, the evidence and consequences.
+Reference the recorded decisions instead of repeating them. Link to operational decisions
 in the manifest, approved requirements in the brief, `PD-n` decisions and contracts in the
 plan, and `PF-n` or `F-n` resolutions in the plan or technical reviews.
 

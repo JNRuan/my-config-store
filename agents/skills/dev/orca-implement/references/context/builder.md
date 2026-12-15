@@ -5,20 +5,11 @@
 Read this file in Phase 5 before registering build tasks or writing an agent task. Reuse it for
 every build and fix task.
 
-## Required values
+## Assignment inputs
 
-Resolve:
-
-- `<RUN>`;
-- `<RUNDIR>`;
-- `<BRIEF_PATH>` and `<PLAN_PATH>` from manifest `artifacts` paths, with current approval receipts;
-- `{seq}` and `{slug}`;
-- the task worktree's absolute path and captured branch;
-- dependency outputs;
-- the plan and pinned contracts;
-- project commands and commit style;
-- verification requirements;
-- the absolute report path `<OUTPUT_DIR>/report.md` from `references/routing.md`.
+Register the stable task ID, sequence, slug, kind, requested routing and dependency IDs
+in the manifest. Record project commands and conventions once under `tooling`. When
+ready, add the actual worktree ID, absolute path, starting commit and branch.
 
 ## Orca task spec
 
@@ -31,17 +22,16 @@ Run <RUN> task {seq}-{slug}. Read your full agent task first:
 
 ## Create the agent task
 
-Create `<RUNDIR>/tasks/{seq}-{slug}-agent-task.md` in the shape of
-`references/templates/agent-task-template.md` immediately before dispatch. Wait until the task
-worktree exists and every dependency output is known.
+Write just the meaningful assignment content to a private Markdown file in `scratch/`.
+Describe the outcome, scope, relevant code, verification requirements, dependencies and
+contracts. Reference approved decisions by ID and give any revised internal contract
+or dependency detail this task needs. Avoid copying the entire plan.
 
-Resolve every value before writing:
+For fixes include the problem ID, reproduction and expected result, prior attempts and
+what should change. For conflicts identify the branch to merge using a real merge commit.
+For simplification include the apply-mode instructions and scope from Phase 5.
 
-- absolute worktree and report paths;
-- captured branch names;
-- dependency outputs;
-- pinned contracts;
-- approved document paths and revisions, relevant design assets, and `PD-n` decisions;
-- project commands.
-
-Do not leave a placeholder that the worker must infer.
+Use [the worker helper](../orca-mechanics.md#worker-helper) to generate the stable
+packet from `references/templates/agent-task-template.md`. Inspect it before assignment.
+Keep the pointer unchanged on follow-ups. Regenerate for replacements after reconciling
+old workers, preserving previous attempts.

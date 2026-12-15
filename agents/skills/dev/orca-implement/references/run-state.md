@@ -33,8 +33,9 @@ outcome.
 | Status | Meaning |
 |---|---|
 | `active` | The pipeline is still running, including while it awaits workers |
-| `awaiting_input` | The run is paused for a human decision recorded in `decisions` |
-| `ready_for_pr` | Delivery snapshot prepared for a draft or ready PR. Verify publication separately |
+| `awaiting_input` | The brief or plan awaits human review |
+| `interrupted` | Essential work stopped. Reconcile and resume once the blocker clears |
+| `ready_for_pr` | Snapshot prepared. Verify publication separately |
 | `pr` | Legacy terminal status for an open PR |
 | `no_change` | Approved outcome verified, no branch changes to deliver. Local record only |
 | `failed` | Setup failed or there is nothing to deliver and the outcome is unmet or unverified |
@@ -68,7 +69,8 @@ These fields accept `pending`, `low`, `medium`, `high`, or `xhigh`:
 
 Read final caps and QA policy from `references/routing.md`.
 
-Keep plan metadata, the plan's Review Policy, and these manifest fields synchronised.
+Match the approved policy initially. Store effective increases here and record the evidence
+in `deviations`. Preserve the approved plan and all rounds already used.
 
 ## Base and start refs
 
@@ -92,9 +94,10 @@ Build and fix tasks use:
 | `pending` | Waiting for a dependency to pass verification and finalisation |
 | `ready` | Every dependency is `merged` or `no_change` |
 | `dispatched` | An active dispatch owns the task |
-| `completed` | The active attempt reported success with its required report; verification is pending |
-| `merged` | Verification passed and the task branch merged |
-| `no_change` | The coordinator verified the intended outcome at the integrated HEAD without a merge |
+| `completed` | Worker reported success. Verification is pending |
+| `integrated` | On the branch, integration verification outstanding |
+| `merged` | Integration verification passed |
+| `no_change` | Outcome verified at integration HEAD without a merge |
 | `failed` | The task cannot continue |
 
 Allowed transitions:
@@ -103,7 +106,9 @@ Allowed transitions:
 pending -> ready
 ready -> dispatched
 dispatched -> completed
-completed -> merged
+completed -> integrated  record merge_commit now
+integrated -> merged
+integrated -> failed     keep merge_commit and disclose remaining effects
 completed -> no_change
 completed -> dispatched  follow-up fix cycle
 dispatched -> ready      confirmed recovery before reassignment
@@ -115,7 +120,8 @@ completed -> failed
 
 `merged`, `no_change` and `failed` are terminal task states.
 
-Use the manifest for readiness. Orca may complete a Task before the coordinator verifies its outcome.
+Use the manifest for readiness. Orca may complete a Task before the coordinator verifies its
+outcome.
 
 A replacement can change the active task, dispatch, and worker identities while the pipeline task
 remains `dispatched`. Preserve the original pipeline identity and dependency edges.
@@ -136,132 +142,60 @@ attempt to exist and be non-empty. Record a QA policy skip in the QA record, not
 
 ## Initial manifest
 
-Phase 0 creates the manifest with these top-level fields:
+Use `scripts/run_state.py` for manifest writes. The [template](templates/run-state.json)
+defines schema 7 defaults. Prepare an input JSON object with `orca_run_id`, `source`,
+`base_ref`, `start_ref` (null if absent), `base_sha`, `start_sha`, `integration_worktree`
+(`id`, absolute `path`, `branch`, `origin`) and optional `terminals` (startup terminal
+records owned by this run). Use the IDs from creation receipts.
 
-```json
-{
-  "schema_version": 5,
-  "run_name": "<RUN>",
-  "orca_run_id": "<ORCA_RUN_ID>",
-  "source": "<NORMALISED_SOURCE>",
-  "started_at": "<ISO_8601_UTC>",
-  "phase": "setup",
-  "status": "active",
-  "base_ref": "<BASE_REF>",
-  "start_ref": null,
-  "base_sha": "<BASE_SHA>",
-  "start_sha": "<START_SHA>",
-  "plan_review_tier": "pending",
-  "run_complexity": "pending",
-  "code_review_cap": "pending",
-  "qa_policy": "pending",
-  "artifacts": {
-    "brief": "plan/brief.html",
-    "plan": "plan/plan.html",
-    "review": "review.html"
-  },
-  "approvals": {"brief": null, "plan": null},
-  "approval_history": [],
-  "pr_draft": null,
-  "replans": 0,
-  "decisions": [],
-  "review_fixes_applied": false,
-  "code_review_complete": false,
-  "plan_review": {
-    "rounds": [],
-    "rounds_run": 0,
-    "stop_reason": null
-  },
-  "verification": {
-    "fix_waves": 0,
-    "post_review_fix_waves": 0,
-    "evidence": []
-  },
-  "browser_verification": {
-    "policy": "pending",
-    "result": null
-  },
-  "run_page": {
-    "title": null,
-    "goal": null,
-    "outcome": null,
-    "constraints": []
-  },
-  "integration_worktree": {
-    "id": "<WT>",
-    "path": "<WT-PATH>",
-    "branch": "<RUN-BRANCH>",
-    "origin": "created"
-  },
-  "build_owned_task_ids": [],
-  "tasks": [],
-  "phase_dispatches": {
-    "scouts": [],
-    "fact_checks": [],
-    "acceptance_checks": [],
-    "browser_verifications": [],
-    "planners": [],
-    "critics": [],
-    "code_reviewers": [],
-    "security_reviewers": []
-  },
-  "review_rounds": [],
-  "qa": {
-    "status": "pending",
-    "reason": null,
-    "dispatch_status": "pending",
-    "verdict": null,
-    "output_dir": null,
-    "head": null,
-    "task_id": null,
-    "active_task_id": null,
-    "follow_up_task_ids": [],
-    "worker_handle": null,
-    "worktree_id": null,
-    "worktree_path": null,
-    "branch": null,
-    "terminal_handle": null,
-    "dispatch_id": null,
-    "superseded_dispatch_ids": [],
-    "report_path": null,
-    "review_path": null,
-    "fix_waves": 0,
-    "accepted_findings": {"critical": 0, "high": 0, "medium": 0}
-  },
-  "resources": {
-    "browser_pages": [],
-    "terminals": [
-      {
-        "handle": "<HANDLE_RETURNED_BY_WORKTREE_CREATE>",
-        "title": "<TITLE>",
-        "role": "integration-worktree-startup",
-        "worktree_id": "<WT>",
-        "status": "open"
-      }
-    ],
-    "worktrees": [
-      {
-        "id": "<WT>",
-        "path": "<WT-PATH>",
-        "branch": "<RUN-BRANCH>",
-        "kind": "integration",
-        "status": "active"
-      }
-    ]
-  },
-  "cleanup": {
-    "status": "pending",
-    "remaining_dispatch_ids": [],
-    "remaining_terminal_handles": [],
-    "remaining_worktree_ids": [],
-    "remaining_browser_ids": []
-  }
-}
+```bash
+python3 "$SCRIPTS/run_state.py" init "$RUNDIR" --input "$INPUT"
+python3 "$SCRIPTS/run_state.py" phase "$RUNDIR" build
+python3 "$SCRIPTS/run_state.py" update "$RUNDIR" --input "$PATCH" --event "Registered tasks"
+python3 "$SCRIPTS/run_state.py" task "$RUNDIR" "$TASK_ID" --input "$FIELDS"
+python3 "$SCRIPTS/run_state.py" evidence "$RUNDIR" --input "$CHECK"
+python3 "$SCRIPTS/run_state.py" incident "$RUNDIR" --input "$INCIDENT"
+python3 "$SCRIPTS/run_state.py" fix "$RUNDIR" --input "$CORRECTION"
+python3 "$SCRIPTS/run_state.py" resume "$RUNDIR"
 ```
 
-Repeat the terminal record for every terminal returned by integration-worktree creation. If creation
-returns none, use an empty array. Add every custom sandboxed launch before registering it as a
-worker. Update a terminal to `closed` only after confirming it closed.
+Only the coordinator writes state. Use small JSON objects. `update` merges supplied
+fields into the latest manifest. Add or update tasks and phase records by `task_id`,
+rounds by `round` and resources by their recorded handles or IDs. History lists append
+new entries. Cleanup lists and `delivery_assets` replace their prior selection.
+`task` takes a stable pipeline task ID and just the changed fields. For example, record
+`{"status":"integrated","merge_commit":"<full SHA>"}` before integration checks.
+
+Register the task's identity, role, requested model and effort, worktree and dependencies
+from real receipts. Record shared project commands and project rules once in `tooling`.
+Use `coordinator_commits` for direct corrections and `deviations` for significant
+implementation changes. Record current check gaps in `verification.remaining` as a
+mapping from check ID to reason, clearing resolved entries with null.
+
+Use `fix` with `{"id":"F-2","approach":"..."}` before attempting a correction, then
+`{"id":"F-2","outcome":"...","evidence":"..."}` when verified or unsuccessful. The
+`problems` ledger allows three corrections per cause across all phases. Resume an
+unfinished correction before starting another. Preserve distinct operational retry counts.
+
+Each change increments `revision`, appends a short timeline event and refreshes the page.
+Use `--event` for a meaningful sanitised description. On stale state reload and reconcile,
+especially any Orca effects. `show` prints the current manifest. `resume` summarises it
+and checks approval receipts and local Git HEAD. Consult the relevant evidence and
+live Orca state for decisions.
+
+### Assignment history
+
+For tasks, phase dispatches and QA record `requested_model` and `requested_effort` at launch.
+Record `observed_model` and `observed_effort` only from reliable evidence. Unknowns stay null.
+Before replacing an attempt, append its identities, routing, outcome, evidence and recovery
+reason to `attempts`. Clear stale observations. Record `recovery_retries` per assignment
+(0–3 after initial dispatch), preserving it across restarts. Correcting an omitted handoff
+costs no retry. Track corrections in `problems` separately.
+
+For each worker implementation or fix commit record `contributors` entries on its task with
+`commit`,
+`dispatch_id` and `observed_model`. Preserve earlier contributions across follow-ups. Record
+coordinator contributions in `coordinator_commits` with a null dispatch ID.
 
 ## Build-task record
 
@@ -287,22 +221,25 @@ Each entry in `tasks` contains:
   "merge_commit": null,
   "terminal_handle": null,
   "terminal_title": null,
-  "model": null,
-  "effort": null,
+  "contributors": [],
+  "requested_model": null,
+  "requested_effort": null,
+  "observed_model": null,
+  "observed_effort": null,
+  "recovery_retries": 0,
+  "attempts": [],
   "active_dispatch_id": null,
   "superseded_dispatch_ids": [],
-  "worker_attempt": 1,
-  "verify_fix_cycles": 0,
-  "resolve_verify_cycles": 0,
-  "integration_fix_waves": 0,
-  "integration_root_task_id": null,
+  "handoff": null,
+  "problem_ids": [],
   "agent_task_path": null,
   "report_path": null,
   "status": "ready"
 }
 ```
 
-A task starts `ready` when it has no dependencies or all its dependencies are `merged` or `no_change`.
+A task starts `ready` when it has no dependencies or all its dependencies are `merged` or
+`no_change`.
 Otherwise it starts `pending`.
 
 Keep `task_id`, `dependency_task_ids`, and membership in `build_owned_task_ids` stable for the
@@ -316,30 +253,27 @@ current attempt's result. A failed attempt does not by itself make the pipeline 
 `failed` while an authorised recovery or follow-up remains.
 
 Record the worker handle Orca returns. Fill terminal fields only when Orca identifies a terminal.
-Use Orca Orchestration to recover worker identity after a restart. Treat terminal titles as metadata,
-not proof of identity or ownership.
+Use Orca Orchestration to recover worker identity after a restart. Treat terminal titles as
+metadata, not proof of identity or ownership.
 
 A fix task uses `"kind": "fix"` and records the phase and round that produced it.
 The simplify task records `origin_phase` as `simplify` and `origin_round` as null.
 
-`worker_attempt` is 1 for the original worker and 2 for its single replacement. `verify_fix_cycles`
-counts cycles for the current attempt. When moving from attempt 1 to 2, reset `verify_fix_cycles`
-to 0. Save both values before starting the replacement. Resuming an attempt preserves both values.
-
-Increment `resolve_verify_cycles` on the original task for each conflict-resolution task registered
-for it. Count integration failures separately. Each integration fix references the original
-pipeline task in `integration_root_task_id`. Charge each wave once to that task's
-`integration_fix_waves`, including nested fixes. Preserve this count on retry and resume.
+Record `handoff` for operational delivery separately from task verification.
+Associate follow-up work with existing `problem_ids`. Keep earlier attempts and
+their outcomes when moving between workers.
 
 Record the worker's assigned directory in `output_dir` and the collected report's canonical
 path in `report_path` for both builders and QA.
 
 Fill resource, routing, dispatch, and artifact fields when those values become known. Never derive
-them later from names. Set `merge_commit` only for merged tasks. Leave it null for `no_change`.
+them later from names. Record `merge_commit` at integration and preserve it on failure. Leave
+it null when no merge occurred.
 
 ## Phase-dispatch record
 
-Each entry in `phase_dispatches` contains:
+Append one record to the relevant `phase_dispatches` group per assignment. Start at
+`pending` with an actual Task ID. Let the dispatcher record the returned identities.
 
 ```json
 {
@@ -349,15 +283,20 @@ Each entry in `phase_dispatches` contains:
   "task_id": "<TASK_ID>",
   "active_task_id": "<TASK_ID>",
   "follow_up_task_ids": [],
-  "worker_handle": "<WORKER_HANDLE>",
+  "worker_handle": null,
   "terminal_handle": null,
   "terminal_title": null,
-  "model": "<MODEL>",
-  "effort": "<EFFORT>",
-  "active_dispatch_id": "<DISPATCH_ID>",
+  "requested_model": "<MODEL>",
+  "requested_effort": "<EFFORT>",
+  "observed_model": null,
+  "observed_effort": null,
+  "recovery_retries": 0,
+  "attempts": [],
+  "active_dispatch_id": null,
+  "handoff": null,
   "superseded_dispatch_ids": [],
   "report_path": "<ABSOLUTE_PATH>",
-  "status": "dispatched"
+  "status": "pending"
 }
 ```
 
@@ -399,32 +338,38 @@ referenced assets. Each receipt has this shape:
 }
 ```
 
-Hash the exact file bytes with SHA-256. Inventory each document's local asset dependencies,
-including linked design documents that form part of the approval and transitive stylesheet or
-image dependencies. Inline content is covered by the document digest. Keep approval material local
-and stable, or record an immutable external revision with its provenance. Do not add unrelated
-files to the inventory merely because they share `plan/assets/`.
+Use `capture` before each human review and `record` only after confirming actual human
+approval of that exact revision. For critique digests use `snapshot` without changing
+the pending capture. Use `brief` or `plan` for the role.
 
-Compute `brief_receipt_sha256` from the approved brief receipt encoded as UTF-8 JSON with sorted
-keys and separators `(',', ':')`. This binds plan approval to the brief document and asset revisions.
-The mapped human-review skill owns review mechanics and returned identities. Record its actual
-receipt, or the explicit conversational approval evidence when unavailable. An unrelated empty
-session is not approval. Include any explicitly approved missing-critic coverage in that evidence.
+```bash
+python3 "$SCRIPTS/approvals.py" capture "$RUNDIR" brief --assets "$EXTRA"
+python3 "$SCRIPTS/approvals.py" record "$RUNDIR" brief --review "$REVIEW"
+python3 "$SCRIPTS/approvals.py" capture "$RUNDIR" plan
+python3 "$SCRIPTS/approvals.py" record "$RUNDIR" plan --review "$REVIEW"
+python3 "$SCRIPTS/approvals.py" verify "$RUNDIR" plan
+```
 
-Before editing an approved document or its referenced assets, append its receipt to
-`approval_history` with `artifact`, `receipt`, `invalidated_at`, and `reason`, then clear its active
-approval. Invalidating the brief also invalidates the plan. Preserve the prior approved version
-and its referenced assets in local review history or under `scratch/history/` before editing.
-Never update a receipt to claim approval of changed bytes. Store approval status in the
-manifest rather than editing an approved page to add an approval badge.
+Inspect the discovered inventory. The helper follows common local links in HTML,
+Markdown, SVG and CSS. Supply additional dependencies with `--assets` as a JSON array
+of run-relative `plan/assets/` paths. Include linked designs and indirect assets the
+scanner misses. Keep external references immutable with provenance. Use the `review`
+object shown above as the input file, including the actual approval identity. Record
+explicit acceptance of missing critic coverage in the review evidence.
 
-Require current brief and plan receipts before dispatching build or fix work. Recompute digests on
-resume and before continuing after a revision. Any changed document or referenced asset needs
-renewed human approval. Only material changes require another critic round, as Phase 3 defines.
+`record` compares current bytes against the capture and binds the plan to the approved
+brief receipt. Verifying the plan also verifies the brief. During human review only,
+archive approved bytes and assets under `scratch/history/` before a revision. Run
+`approvals.py invalidate "$RUNDIR" brief --reason "..."` to archive the receipt and
+clear dependent plan approval too. Use `plan` for a plan-only revision.
+
+Confirm both receipts before building, fixing or resuming. After approval keep documents
+immutable. Explain changes to execution in the run record. Recover unexpected changes
+from trusted approved copies or interrupt if approval cannot be established.
 
 ## Reviewer reports
 
-For plan, code and security panels, store only the accepted report path for each distinct
+For plan critique, code and security reviews, store only the accepted report path for each distinct
 reviewer in the corresponding reports array. Each reviewer has a stable path per round.
 Exclude superseded reports. Record missing roles in `missing_lenses` after retries.
 
@@ -440,6 +385,7 @@ Each entry in `plan_review.rounds` contains:
   "snapshot_path": "scratch/plan-pre-critique-r1.html",
   "input": {"document_sha256": "<SHA256>", "assets": []},
   "output": {"document_sha256": "<SHA256>", "assets": []},
+  "expected_critics": 1,
   "critique_reports": [],
   "accepted_findings": {"blocking": 0, "risky": 0, "note": 0},
   "missing_lenses": [],
@@ -449,8 +395,8 @@ Each entry in `plan_review.rounds` contains:
 }
 ```
 
-Set `accepted_findings` at triage to counts by severity and `missing_lenses` when an in-round
-retry fails. Record whether features, approach, proposed fixes, contracts, scope, or safety
+Set `accepted_findings` at triage to counts by severity and `missing_lenses` when recovery
+is exhausted. Record whether features, approach, proposed fixes, contracts, scope, or safety
 assumptions changed materially, with the reason. Count fact-check corrections in that assessment.
 Use the approval asset-inventory shape for input and output, hashing the actual plan dependencies.
 Set output only after triage and fact-checking finish. Compare digests on resume to identify an
@@ -458,15 +404,14 @@ unfinished or subsequently changed revision. A snapshot in `scratch/` retains th
 asset-resolution base under `plan/`; resolve asset paths from the actual plan, not the snapshot.
 
 `rounds_run` counts collected rounds across the run, not just the current revision. Continue with
-both critics whenever material changes require it, including fixes to previous critics' findings.
-`stop_reason` accepts `critique complete`, `all critics failed`, or `awaiting decision`. The last
-one pauses a repeated unresolved disagreement and does not complete critique. Preserve the original
-tier, prior rounds, stable `PF-n` findings, and their dispositions when resuming critique.
+one critic whenever material changes require it, including fixes to the critic's findings.
+Record `critique complete` or `critic unavailable`. Resolve repeated disagreements using
+the evidence and include the reasoning at the plan gate. Preserve earlier dispositions,
+including legacy stop reasons, on resume.
 
 ## Verification record
 
-`verification.fix_waves` counts Phase 6 fix waves. `verification.post_review_fix_waves` counts the
-post-review verification fix waves in Phase 7. Each has its own limit of three.
+Track corrections by problem ID, independent of the phase that found them.
 
 Append each check to `verification.evidence` with this shape:
 
@@ -491,7 +436,8 @@ between approved, delivered, reviewed, and verified revisions in the final human
 
 `run_page.title`, `goal`, `outcome`, and `constraints` supply status-page display data independently
 of document layout. Set title, goal and the human-readable constraint list when approving the brief.
-Keep goal and outcome under 512 characters. Set outcome at delivery readiness, local completion or abort to explain what the change
+Keep goal and outcome under 512 characters. Set outcome at delivery readiness, local
+completion or abort to explain what the change
 delivers or what failed. The status page is not an approval interface.
 
 `browser_verification.policy` accepts `pending`, `run`, or `not_needed`. Set it in Phase 6.
@@ -506,6 +452,11 @@ Each entry in `review_rounds` contains:
 {
   "round": 1,
   "start_head": "<SHA>",
+  "scope": "full",
+  "prior_head": null,
+  "focus": "whole branch",
+  "review_again": null,
+  "review_reason": null,
   "code_reviewer_reports": [],
   "security_reviewer_reports": [],
   "missing_lenses": [],
@@ -513,7 +464,6 @@ Each entry in `review_rounds` contains:
   "security_skip_reason": null,
   "browser_result": null,
   "review_path": null,
-  "fix_waves": 0,
   "severe_fix_merged": false,
   "accepted_findings": {
     "code": {"critical": 0, "high": 0, "medium": 0},
@@ -525,15 +475,21 @@ Each entry in `review_rounds` contains:
 ```
 
 Set `accepted_findings` at triage to the counts of findings you accepted, by source and severity; a
-browser failure counts once. Add a lens to `missing_lenses` when its in-round retry fails. Set
+browser failure counts once. Add a lens to `missing_lenses` after recovery fails. Set
 `security_lenses_run=false` with `security_skip_reason` when `run_complexity` is `low`, or when the
 Phase 7 security trigger does not fire for a later round. Set `browser_result` in round 1 only.
-`stop_reason` accepts `no accepted fixes`, `no severe findings`, `cap reached`,
-`no code review` or `fix waves exhausted`.
+`stop_reason` accepts `no accepted fixes`, `no further review needed`, `cap reached`,
+or `no code review`.
 
-`fix_waves` counts the round's review fix waves. Set `review_fixes_applied=true` after any review
+Set `review_fixes_applied=true` after any review
 fix, Medium included, merges and passes verification. Only a Critical or High fix sets
 `severe_fix_merged`.
+
+Set `scope` to `full` or `focused`, `prior_head` to the last reviewed HEAD (null in round 1)
+and `focus` to the changes and consequences to examine. Record `review_again` as a boolean
+with `review_reason` after considering verified fixes, including verification and QA changes.
+Use null `stop_reason` when continuing. Preserve previous decisions in the report.
+Store round and QA `review_path` relative to the run directory.
 
 Set `code_review_complete=true` only after the review loop and any required post-review verification
 finish.
@@ -547,7 +503,7 @@ finish.
 - `completed`;
 - `not_verified`.
 
-For a policy skip:
+For a policy skip update these fields in the existing QA record, preserving all other fields.
 
 ```json
 {
@@ -556,9 +512,11 @@ For a policy skip:
 }
 ```
 
-For a QA run, record `head`, task, worktree, branch, worker identity, any terminal metadata, dispatch,
-report, review, and fix-wave count as each becomes known. Use the build-task identity rules, with
-`qa.dispatch_id` as the active dispatch id. `qa.dispatch_status` uses the phase-dispatch statuses and
+For a QA run, record `head`, task, worktree, branch, worker identity, any terminal metadata,
+dispatch,
+report and review as each becomes known. Use the build-task identity rules, with
+`qa.dispatch_id` as the active dispatch id. `qa.dispatch_status` uses the phase-dispatch
+statuses and
 tracks the worker dispatch separately from the QA outcome.
 
 Set `completed` only after report collection, triage, accepted fixes, and required verification
@@ -567,7 +525,7 @@ finish.
 Use `not_verified` when the worker fails or the required report is missing. Record the exact reason.
 Set `qa.verdict` from the accepted report (`PASS`, `NEEDS WORK`, `FAIL` or `INCOMPLETE`).
 Keep it separate from dispatch and triage status. Preserve the verdict and gaps in the
-QA review and assess their materiality in Phase 9.
+QA review, distinguish functional and security coverage and assess their materiality in Phase 9.
 
 ## Resource records
 
@@ -617,7 +575,8 @@ Worktree status accepts:
 - `retained`.
 
 At PR state, the integration worktree is `retained`. Remove task and QA worktrees only when cleanup
-is confirmed safe. Retain any whose worker state or ownership is unresolved and mark cleanup partial.
+is confirmed safe. Retain any whose worker state or ownership is unresolved and mark cleanup
+partial.
 
 ## Cleanup state
 
@@ -638,7 +597,8 @@ Retention or an unknown release result never means a resource closed.
 
 ## Decision record
 
-Each entry in `decisions` records one decision required from the human:
+Use `decisions` for human choices at intake or the two review gates. After approval
+record a deferred choice in Remaining for the PR. Do not create a new approval gate.
 
 ```json
 {
@@ -652,13 +612,13 @@ Each entry in `decisions` records one decision required from the human:
 }
 ```
 
-`held_tasks` lists the build-owned task ids the decision holds. Record the decision's consequences
-with the answer. Release tasks only after any required revisions and approvals are complete.
+Keep `held_tasks` for older runs. Include the consequences of human answers in the
+approved brief and plan.
 
 ## Resume earlier manifests
 
-Leave completed historical runs unchanged. For an active older run, initialise missing `pr_draft`,
-`replans`, and `decisions` to their initial values. Recover artefact paths from the actual run,
+Leave completed historical runs unchanged. For an active older run, initialise missing `pr_draft`
+and `decisions` to their initial values. Recover artefact paths from the actual run,
 including existing `plan/brief.md` and `plan/plan.md`. Keep those paths until a document needs
 revision, then write its HTML replacement and update `artifacts` and every affected task packet.
 
@@ -687,7 +647,18 @@ For pre-v5 runs, keep existing assignments and collect their reports at the path
 given. Use dedicated output directories for new workers. Initialise missing browser lists
 as empty and recover QA verdicts from existing reports when available. Reconstruct integration
 waves from task history where possible, separating them from Phase 6 without resetting
-consumed attempts. Set `schema_version` to 5 after reconciliation.
+consumed attempts.
+
+For pre-v7 active runs, use `python3 "$SCRIPTS/run_state.py" migrate "$RUNDIR"` to print
+a candidate to standard output. Save it under `scratch/`, complete the reconciliation above
+and use `python3 "$SCRIPTS/run_state.py" import "$RUNDIR" --input "$CANDIDATE"`.
+Reconcile earlier fixes by cause in `problems` without resetting consumed allowances.
+Recover integrated commits from Git even for failed tasks. Preserve earlier history.
+Historical routing is requested unless independently observed.
+Keep earlier two-critic rounds and their counts, decisions, approval receipts and evidence.
+Use one critic for new rounds. Recover consumed operational retries from history before continuing.
+Reconcile any old absolute `review_path` with the corresponding run-relative path under `review/`.
+Never migrate terminal runs or a frozen delivery snapshot.
 
 ## PR state
 
@@ -695,6 +666,8 @@ Enter Phase 9 with `phase=pr` and `status=active`. For a verified `no_change` ru
 `pr_draft` null, record the outcome and finish locally without a delivery snapshot.
 For a branch with changes, leave `pr_draft` null until the coordinator
 assesses the final evidence, then record the boolean decision and explain it in `summary.md`.
+Record `implementation_head` as the implementation SHA and `delivery_assets` as the list
+of additional redacted `plan/assets/` paths chosen for the final review.
 After cleanup and before the artefact commit set `status=ready_for_pr`. This committed snapshot
 describes readiness for publication. It makes no claim about the outcome on GitHub.
 
@@ -703,6 +676,7 @@ After verifying the PR, write only the local receipt `scratch/publication.json`:
 ```json
 {
   "head": "<FINAL_COMMIT_SHA>",
+  "implementation_head": "<IMPLEMENTATION_SHA>",
   "pr_url": "https://github.com/owner/repo/pull/123"
 }
 ```

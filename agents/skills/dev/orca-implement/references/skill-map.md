@@ -8,6 +8,7 @@ names.
 | ---------------------- | ------------------------- | ----------------------- |
 | Code review lens       | `{code-review-skill}`     | `code-review-local`     |
 | Security review lens   | `{security-review-skill}` | `security-review-local` |
+| Git commits            | `{commit-skill}`          | `git-commit`            |
 | Simplify pass          | `{simplify-skill}`        | `simplify-code`         |
 | Adversarial QA         | `{adversarial-qa-skill}`  | `adversarial-review`    |
 | Browser verification   | `{browser-skill}`         | `orca-cli`              |

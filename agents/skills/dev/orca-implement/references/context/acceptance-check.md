@@ -40,18 +40,26 @@ Resolve:
 The task is `acceptance-check-<PASS>` and the report is
 `<RUNDIR>/scratch/acceptance-check-<PASS>.md`.
 
-Supply the complete criteria on every pass. In pass 1 cover every item. On later passes
+If the prior worker was unavailable, use the latest usable report and its actual HEAD.
+If none exists, use first-pass scope and omit the prior context. Supply all criteria on every
+pass. In pass 1 cover every item. On later passes
 let the worker select rechecks. If previous evidence is missing, verify the affected items afresh.
 
 ## Dispatch template
 
 ```text
-Read the approved brief at <BRIEF_PATH> and the plan at <PLAN_PATH>. Assess the full set of
-criteria and constraints against the integrated HEAD in this worktree: <CRITERIA>.
+Read the approved brief at <BRIEF_PATH> and the plan at <PLAN_PATH>. Understand the
+problem, who experiences it and the outcome they need. Follow realistic scenarios through
+the integrated behaviour, including important failure paths. Assess the full criteria and
+constraints at HEAD: <CRITERIA>.
 <PREVIOUS_CONTEXT>
 
-For each item requiring verification, inspect the code, run relevant project commands and
-covering tests, and exercise the behaviour where possible. Leave implementation files unchanged.
+Inspect the implementation and the coordinator's evidence in <RUNDIR>/summary.md.
+Exercise behaviour or run additional checks where evidence is insufficient, contradictory
+or a realistic scenario could expose a gap. Leave implementation files unchanged.
+
+Report material gaps between the approved intent and delivered behaviour even if every
+criterion passes. Give the scenario, impact and evidence. Keep feature ideas out of scope.
 
 Report each criterion and constraint by id as one of:
 

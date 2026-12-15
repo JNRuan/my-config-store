@@ -12,7 +12,9 @@ Resolve:
   reviewer, from `references/skill-map.md`;
 - `<REPORT>`: `<CODE_REVIEWER>-review-r<ROUND>.md` for a code reviewer,
   `security-<SECURITY_REVIEWER>-review-r<ROUND>.md` for a security reviewer;
-- `<BASE_SHA>`;
+- `<HEAD>`, `<SCOPE>`, `<FOCUS>` and `<REVIEW_BASE>`. Use the pinned `BASE_SHA` for a full
+  review. For focused review use the last HEAD this lens actually reviewed. If it has
+  no usable baseline, give it a full review and record the exception;
 - `<RUNDIR>`;
 - `<BRIEF_PATH>` and `<PLAN_PATH>` from manifest `artifacts` paths;
 - `<ROUND>`;
@@ -20,26 +22,19 @@ Resolve:
 - `<SECURITY_REVIEWER>`: the stable security-reviewer label;
 - `<PREVIOUS_REVIEW>`: the review of record for the last round in which this lens ran;
 - `<PREVIOUS_HEAD>`: the recorded HEAD of the last round in which this lens ran;
-- `<ROUND_CONTEXT>`: empty in round 1. After round 1:
+- `<ROUND_CONTEXT>`: omit when the lens has no prior report. Otherwise supply
+  `<PREVIOUS_REVIEW>` and `<PREVIOUS_HEAD>`. Ask the reviewer to verify earlier fixes,
+  reuse IDs for persistent issues and avoid repeating triaged findings without new evidence.
 
-  ```text
-  The review of record for the last round you ran, with its triage and fix commits, is
-  <PREVIOUS_REVIEW>. First confirm that every finding it records as fixed is fixed at this HEAD, and
-  report each that is not. Then review the whole branch and report only findings that review did not
-  triage. The commits since you last reviewed are <PREVIOUS_HEAD>..HEAD.
-  ```
-
-## Context rules
-
-Every reviewer in a round receives the same context block, with `<SKILL>`, `<REPORT>`,
-`<PREVIOUS_REVIEW>`, and `<PREVIOUS_HEAD>` resolved per lens. The block names the run files and how
-to weigh them. Reviewers inspect the repository and diff for themselves.
+Resolve the comparison base and prior context per lens. All reviewers inspect the same HEAD.
 
 ## Dispatch template
 
 ```text
 Run /<SKILL> and follow its instructions. The skill exists. Do not check for it. Review the current
-branch against base commit <BASE_SHA>.
+branch at <HEAD> against base commit <REVIEW_BASE>.
+Scope: <SCOPE>. Focus: <FOCUS>. In a focused review, trace the changes into affected
+callers, behaviour and security boundaries. In a full review, inspect the whole branch.
 
 Context:
 - <BRIEF_PATH> is the task contract: approved requirements, scope, exclusions, and human

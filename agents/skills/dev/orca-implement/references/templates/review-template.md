@@ -28,7 +28,10 @@ Distinguish planned behaviour, static inspection, executed checks, and unverifie
 the HEADs actually reviewed and verified, and identify later changes each check does not cover.
 
 Summarise which planner, critic, code-review, security, browser, and QA roles completed or were
-missing. Link to committed reviews. Summarise local-only evidence without broken links. Preserve stable finding
+missing. Distinguish full and focused rounds. Explain why review stopped or reopened,
+which changes remain unreviewed and what functional and security coverage QA achieved.
+Link to committed reviews. Summarise local-only evidence without broken links. Preserve stable
+finding
 IDs, dispositions, fix commits, and reproduction results.
 
 ## Remaining work and human action

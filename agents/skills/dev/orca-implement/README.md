@@ -4,7 +4,8 @@
 through [Orca's CLI](https://github.com/stablyai/orca).
 
 It takes a GitHub issue, Linear issue, specification, or prompt through planning, implementation,
-verification, review, and optional adversarial QA, then opens a pull request when there is a change to deliver.
+verification, review, and optional adversarial QA, then opens a pull request when there is a
+change to deliver.
 
 This repository contains the skill. [Orca](https://github.com/stablyai/orca) is the external
 orchestration runtime and CLI it uses.
@@ -21,7 +22,7 @@ Examples:
 
 ```text
 /orca-implement #123
-/orca-implement ABC-123
+/orca-implement ABC-123 using this branch as the starting point, targeting main
 /orca-implement .orchestrator/specs/SPEC-APP-AUTH/001-authentication.md
 /orca-implement Add CSV export to the reports page
 /orca-implement resume 20260720-0003-spec-0-5-0
@@ -40,13 +41,14 @@ assignments. This README describes roles and phases without repeating them.
 2. **Setup**: settles the role of the current branch, pins the base, adopts the current Orca
    worktree or creates one, and initialises the manifest. Reviews include inherited commits.
    Scope checks and simplification use the starting revision to isolate work added by the run.
-   Rebasing or updating from the target branch stays outside this workflow.
+   Honours explicit starting and target branches. Rebasing stays outside the workflow.
 3. **Scout**: sends routed read-only workers to inspect the affected code and project practices.
 4. **Brief approval**: presents `plan/brief.html` and all known questions through the mapped human
    review interface, then records approval of the exact document and referenced assets.
-5. **Plan**: drafts and fact-checks `plan/plan.html`, then runs two independent critics per round.
+5. **Plan**: drafts and fact-checks `plan/plan.html`, then dispatches one independent critic
+   per round.
    Material changes to features, approach, proposed fixes, contracts, scope, or safety assumptions
-   trigger another round, including changes addressing the critics' own findings. Fact-check changed
+   trigger another round, including changes addressing the critic's own findings. Fact-check changed
    claims after revisions. Wording changes alone do not trigger another round.
 6. **Plan approval**: resolves human feedback and obtains approval of the final plan and referenced
    assets before implementation. Material revisions return through critique before approval.
@@ -56,26 +58,37 @@ assignments. This README describes roles and phases without repeating them.
    A worker then runs `simplify-code` in apply mode on the run's changes, preserving approved
    behaviour and contracts. Worthwhile deferred suggestions go into one optional PR comment.
 9. **Whole-run verification**: runs the project checks, sends a routed read-only worker to verify
-   every acceptance criterion, turns unmet criteria into fix tasks, and records any remaining gaps.
+   the intended outcome and acceptance criteria, and turns confirmed gaps into fix tasks.
    Later passes assess direct and indirect effects and revisit uncertain evidence.
 10. **Review**: runs the routed code and security review lenses, with browser verification in
-    parallel in the first round. A later round runs only after a Critical or High fix, up to the
-    approved cap. It confirms the previous round's fixes and reports only new findings.
-11. **Final adversarial QA**: runs once when the routing policy requires it, then verifies accepted
-    fixes.
+    parallel when needed. Rechecks verified Critical and High fixes and other material changes
+    within the effective cap. Later rounds focus on affected behaviour or revisit the whole
+    branch when impact is broad or uncertain.
+11. **Adversarial QA**: runs once when required, records functional and security coverage,
+    verifies fixes and applies the same review decision within the remaining budget.
 12. **PR**: cleans up, judges readiness, commits the selected artefacts once, then uses
     `pr-create` to publish only the run branch and verify the PR. No commits or pushes follow.
 
 If the approved outcome already holds and the branch has no implementation changes to deliver,
 the run finishes locally as `no_change`. Inherited branch changes still qualify for delivery.
 
-The human approves both the brief and final plan, then the coordinator runs autonomously.
-Material changes to the approved plan return through critique and human approval before affected
-work proceeds. It also pauses for critical decisions or recovery authorisation required by Orca
-Orchestration. Material outstanding work or uncertainty warrants a draft PR that explains why.
-A missing worker alone does not decide readiness.
+The human supplies the task and resources, then reviews the brief and plan. Invocation
+requests run-owned worktrees, commits, a normal push of the selected run branch, a ready
+or draft PR and an optional deferred-simplification comment. Resolve missing authority
+and setup requirements at intake or those two reviews. The human owns merge and deployment.
 
-Supplied specifications and designs are the design basis. The coordinator assesses coverage and gaps,
+After plan approval the coordinator adapts implementation choices, strengthens verification
+and records deviations without changing the approved documents. Explicit human decisions,
+scope, security boundaries and permissions remain binding. Defer work outside that authority
+and deliver a useful draft with remaining decisions when safe. Interrupt only when there
+is no safe way to proceed or publish useful work.
+
+The coordinator checks assignment delivery, corrects missed handoffs and allows up to
+three operational retries per assignment, subject to Orca recovery rules. Each underlying
+problem has up to three corrective attempts across tasks, workers and phases.
+
+Supplied specifications and designs are the design basis. The coordinator assesses coverage
+and gaps,
 reuses adequate diagrams and screenshots, and creates further design work only where needed. Both
 HTML authoring templates call for useful visuals and preserve supplied-design provenance. Their
 Markdown files describe required content while leaving page layout to the author. Worker tasks and
@@ -91,6 +104,7 @@ Run `/orca-implement` inside Orca.
 
 The environment must provide:
 
+- Python 3.10 or newer on POSIX (standard library only), Git and the mapped `git-commit` skill;
 - every worker and coordinator skill mapped in
   [`references/skill-map.md`](./references/skill-map.md);
 - the worker runtimes, sandbox profiles, and launch commands required by
@@ -99,7 +113,8 @@ The environment must provide:
 - the bundled Orca `orchestration` and `orca-cli` guides, plus `orca-linear` and a connected
   Linear workspace for Linear intake.
 
-Browser verification and QA use visible Orca browser panes with isolated test profiles.
+Browser verification and browser-relevant QA use visible Orca browser panes with isolated test
+profiles.
 When unavailable, workers report the coverage gap and continue useful code-level checks.
 
 Install Orca from its [official repository](https://github.com/stablyai/orca). The upstream project
@@ -154,12 +169,17 @@ timeline and verified PR receipt in `scratch/publication.json`. It is never publ
 The committed snapshot stays at `ready_for_pr` even after publication. Resume checks Git
 and GitHub before retrying any interrupted publication step.
 
-The integration worktree and run branch remain available for inspection. The coordinator removes task
+The integration worktree and run branch remain available for inspection. The coordinator
+removes task
 and QA worktrees using only the ids recorded in the manifest.
 
 ## References
 
-- [`SKILL.md`](./SKILL.md), the complete pipeline and safety rules
+- [`SKILL.md`](./SKILL.md), entry point, shared rules and phase index
+- [Phase instructions](./references/phases/) and [recovery](./references/recovery.md), loaded
+  as needed
+- [Python helpers](./scripts/), schema 7 state updates, approval receipts, supervised
+  dispatch, staging selected artefacts, delivery checks and local progress
 - [`references/routing.md`](./references/routing.md), model routing, complexity tiers, and worker
   boot recipes
 - [`references/skill-map.md`](./references/skill-map.md), the skill each role invokes
