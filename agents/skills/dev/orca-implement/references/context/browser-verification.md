@@ -28,8 +28,8 @@ The task is `browser-verification-<PASS>` and the report is
 ## Dispatch template
 
 ```text
-Use /{browser-skill} in headless mode to verify the integrated UI from <WT-PATH>. Set
-`AGENT_BROWSER_ARGS="--no-sandbox"` for every agent-browser command.
+Verify the integrated UI from <WT-PATH> using /{browser-skill}. Follow the supplied
+Browser testing instructions for a visible Orca pane.
 
 Before starting a dev server or running tests, identify any live services they can affect. Use
 disposable test data. Live-data changes, external messages, and paid calls require user
@@ -48,7 +48,7 @@ implementation state, and any unverified behaviour. Distinguish observed screens
 designs or mockups.
 
 If the dev server does not start, try at most three times: another port, confirm that .env exists,
-run the recorded install command when a dependency is missing. After the third failure, report
+run an authorised install command if dependencies are missing. After the third failure, report
 `not verified: dev server unavailable` with every startup error.
 
 Write the full report to <RUNDIR>/scratch/browser-verification-<PASS>.md. That report and the

@@ -13,15 +13,18 @@ Resolve:
 - `<BRIEF_PATH>` and `<PLAN_PATH>` from manifest `artifacts` paths;
 - `<START_SHA>`, the inherited implementation before this run changed it;
 - `<PASS>`: the number of acceptance checks run so far in this run, plus one;
-- `<CRITERIA>`: the criterion and constraint ids in scope for this pass;
+- `<CRITERIA>`: all approved criterion and constraint ids;
 - `<PREVIOUS_PASS_HEAD>`: the `start_head` of the previous acceptance-check dispatch record, unused
   in pass 1;
 - `<PREVIOUS_REPORT>`: the previous pass's report path, unused in pass 1;
 - `<PREVIOUS_CONTEXT>`: empty in pass 1. After pass 1:
 
   ```text
-  <PREVIOUS_REPORT> holds the verdicts for every other criterion and constraint. Their evidence is
-  unchanged since that pass. Do not re-verify them.
+  Compare <PREVIOUS_REPORT> with `git diff <PREVIOUS_PASS_HEAD>..HEAD`. Decide which
+  conclusions might have changed, including through shared dependencies, permissions,
+  contracts and configuration. Recheck affected or uncertain conclusions and revisit
+  earlier gaps when circumstances change. Carry forward unaffected verdicts with their
+  original evidence, reasons and checked revisions.
   ```
 
 - `<SWEEP>`: empty after pass 1. In pass 1:
@@ -37,26 +40,18 @@ Resolve:
 The task is `acceptance-check-<PASS>` and the report is
 `<RUNDIR>/scratch/acceptance-check-<PASS>.md`.
 
-## Scope a pass
-
-Pass 1 covers every criterion and constraint. A later pass covers one when:
-
-- a file owned by one of its covering tasks, or a file cited in its previous evidence, appears in
-  `git diff --name-only <PREVIOUS_PASS_HEAD>..HEAD`; or
-- a fix task since the previous pass targeted it.
-
-Every other criterion and constraint keeps its previous verdict, evidence, and reason. A
-`not verifiable here` verdict carries forward unless a fix targeted it.
+Supply the complete criteria on every pass. In pass 1 cover every item. On later passes
+let the worker select rechecks. If previous evidence is missing, verify the affected items afresh.
 
 ## Dispatch template
 
 ```text
-Read the approved brief at <BRIEF_PATH> and the plan at <PLAN_PATH>. Verify the following
+Read the approved brief at <BRIEF_PATH> and the plan at <PLAN_PATH>. Assess the full set of
 criteria and constraints against the integrated HEAD in this worktree: <CRITERIA>.
 <PREVIOUS_CONTEXT>
 
-Read the code, run the recorded project commands and the tests that cover each one, and exercise the
-behaviour when a command can exercise it. Leave implementation files unchanged.
+For each item requiring verification, inspect the code, run relevant project commands and
+covering tests, and exercise the behaviour where possible. Leave implementation files unchanged.
 
 Report each criterion and constraint by id as one of:
 

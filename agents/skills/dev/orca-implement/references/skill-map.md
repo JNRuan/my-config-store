@@ -10,7 +10,7 @@ names.
 | Security review lens   | `{security-review-skill}` | `security-review-local` |
 | Simplify pass          | `{simplify-skill}`        | `simplify-code`         |
 | Adversarial QA         | `{adversarial-qa-skill}`  | `adversarial-review`    |
-| Browser verification   | `{browser-skill}`         | `agent-browser`         |
+| Browser verification   | `{browser-skill}`         | `orca-cli`              |
 | Test design            | `{test-skill}`            | `writing-useful-tests`  |
 | Comment quality        | `{comment-skill}`         | `writing-useful-comments` |
 | Human review interface | `{human-review-skill}`    | `crit`                  |

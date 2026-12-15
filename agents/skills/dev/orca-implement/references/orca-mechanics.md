@@ -10,15 +10,21 @@ response fields, and worker lifecycle mechanics.
 
 ## 1.0 Record run ownership
 
-1. Record every handle, id, path, branch, and dispatch id in `run-state.json` when Orca creates it.
+1. Keep creation receipts until the manifest exists, then record resource identities as Orca returns them.
 2. Use the manifest rather than deriving identifiers later.
 3. After an Orca restart, recover worker identities through Orca Orchestration using the recorded
    run and dispatch ids. Treat terminal titles as metadata, not proof of identity or ownership.
-4. Act on a live resource only when the manifest proves that this run owns it.
+4. Act only on resources owned by this run, as shown by the manifest or early setup receipts.
 
 ## 2.0 Use Orca Orchestration
 
-Follow the `orchestration` skill for worker operations and `orca-cli` for other Orca resources.
+Use the installed `orchestration` guide for workers and `orca-cli` for other resources.
+Keep local launches and Run, Task and worker queries on `--environment local`. Scope operations
+to the recorded Run with `--run` where supported. Preserve other Run bindings.
+Load the orchestration guide's `references/low-level-topology.md` for custom terminals.
+Launch with the routed model and effort. Register the existing terminal for its Task with
+`worker-start --task <task_id> --terminal <handle>`. The terminal determines the worktree,
+model and effort.
 Follow each receipt's next action. Resolve uncertain startup or cleanup through Orca Orchestration
 before another mutation. When a required operation is unsupported, use the current phase's failure
 path. Preserve the sandbox requirements in `references/routing.md` during every recovery.
@@ -50,7 +56,8 @@ verification, reviewers, and QA.
 Builders follow Phase 5 and the rules for every worker below.
 
 1. For a worker in `<WT>`, record `<WT>` HEAD as `<H>`.
-2. Resolve every required value in the role context and task template.
+2. Resolve every required value in the role context and task template. Include the
+   [browser testing](#browser-testing) instructions in browser verification and QA assignments.
 3. Launch the routed sandboxed terminal from `references/routing.md`, titled `<role>:<slug>`.
    Record it as a run-owned terminal before assignment.
 4. Register that terminal and assign the task under this run through Orca Orchestration.
@@ -76,41 +83,22 @@ designated report files are the result; status output alone is not.
 2. Apply the report check above. Confirm the worker addressed the assigned scope.
 3. For a worker in `<WT>`, run the read-only check. For a parallel panel, defer the check until
    every worker and allowed retry has reached a terminal outcome, then check the whole panel once.
-4. Record the collected reports in the manifest after the check passes.
+4. Record trustworthy reports in the manifest and carry any gaps forward.
 5. Follow [Manage terminals and worktrees](#70-manage-terminals-and-worktrees) for cleanup or reuse.
 
 ### Read-only check
 
-Require:
+After a read-only worker or panel finishes, check implementation changes and compare HEAD
+with the recorded `<H>`. Keep the baseline stable while the panel runs.
 
 ```bash
 git -C <WT-PATH> status --porcelain -- ':!.agents/orca/orchestration'
-git -C <WT-PATH> status --porcelain --ignored=matching -- .agents/orca/orchestration
 git -C <WT-PATH> rev-parse HEAD
 ```
 
-The first command must return no output. The second must list only reports expected from the worker
-or whole panel being collected, including retries, and the coordinator's own manifest and artifact
-edits. HEAD must equal `<H>`. Do not commit anything between recording `<H>` and running the check.
-
-Before deleting files or restoring the worktree, stop any workers that can
-still write to it. Confirm that the changes and files to be discarded come
-from this run's read-only workers. If ownership is unclear or any affected
-work belongs to someone else, leave it intact and follow the current phase's
-failure path.
-
-Delete any unexpected file under the run folder and record the incident.
-
-If the first or third check fails, restore the integration worktree while preserving the run folder:
-
-```bash
-git -C <WT-PATH> reset --mixed <H>
-git -C <WT-PATH> restore --worktree -- . ':!.agents/orca/orchestration'
-git -C <WT-PATH> clean -fd -- ':!.agents/orca/orchestration'
-```
-
-Rerun all three checks. They must pass before recording any report. Record the incident in the
-manifest and `summary.md`.
+Investigate unexpected changes in context. Resolve changes attributable to this run when safe,
+preserve unrelated or uncertain work and judge whether the reports remain trustworthy.
+Record material incidents and repeat affected checks as needed.
 
 ## 6.0 Retry a phase worker
 
@@ -118,41 +106,57 @@ For a confirmed failed attempt or a settled dispatch with a missing or unusable 
 
 1. Follow Orca Orchestration's recovery instructions. Confirm the previous worker stopped before
    starting a replacement or closing its terminal. Leave unresolved resources intact.
-2. Launch a fresh sandboxed terminal from `references/routing.md`. Use the listed fallback when
-   the model is unavailable. Never substitute one panel member for another.
-3. Register the replacement through Orca Orchestration. Retry an execution failure on the same Orca
-   Task in its owning Run. For a settled success with an unusable or missing report, follow its follow-up
-   procedure. Record returned identities and retain the previous dispatch id before collection.
+2. For execution failure, retry the same Task in its owning Run through a fresh sandboxed
+   terminal. Use the routed fallback when the model is unavailable. Keep panel roles distinct.
+3. For a settled success with unusable evidence, assign follow-up work under the sandbox policy
+   below. Record the returned identities and retain the previous dispatch id before collection.
 
 Retry each worker once, subject to Orca Orchestration's recovery requirements and circuit breaker.
 The phase says what happens when the retry also fails.
 
 ## 7.0 Manage terminals and worktrees
 
-- `worktree create` controls the requested worktree name. Record the actual branch returned by Orca.
-- Inspect any terminal that worktree creation starts. A running setup terminal is the repository's
-  `orca.yaml` setup script. Wait for it to exit before booting a worker there. A non-zero exit is a
-  worktree-setup failure. Read its output, remove the worktree, and retry the create once. If it
-  fails again, follow the current phase's failure path. Close any other terminal only when it is an
-  unused shell. Record any terminal you keep.
-- Record the integration worktree's default terminal in the manifest and keep it until teardown. For
-  an adopted integration worktree, record no pre-existing terminal. Teardown touches only recorded
-  terminals. Record custom sandboxed worker launches here too. Orca-managed resources are tracked
-  by their dispatch ids; do not infer ownership from a terminal title.
-- Follow Orca Orchestration for worker release, reuse, and recovery. Reuse builder and reviewer
-  conversations subject to `references/routing.md`'s sandbox policy. If safe conversation resume is
-  unavailable, give a fresh sandboxed worker the agent task and prior reports as context.
+- Inspect setup before creation. Reuse that assessment unless configuration or scripts change.
+  Inherit repository setup policy unless an authorised override is needed. Confirm required
+  setup completed before dispatch. Respect configured tabs and terminals. Retain the integration
+  worktree's startup terminal until teardown and leave pre-existing resources alone.
+- Record the actual worktree id, path and branch. If creation is uncertain, reconcile the
+  request using Orca's receipt or replay instructions before trying another create.
+  Diagnose confirmed setup failures and retry once when appropriate, preserving useful work.
+  Follow the phase's failure path if recovery fails.
+- Let Orca release managed workers. Reuse conversations only through operations that preserve
+  the sandbox. A normal dispatch message can reopen a closed worker. For a follow-up requiring
+  a new process, register a freshly sandboxed terminal for a follow-up Task with the existing
+  assignment and relevant reports. Keep it linked to the original pipeline task.
+- Reconcile run-owned browser pages and profiles before retry or teardown. Clean up only
+  confirmed run-owned resources after their worker finishes. Release temporary profiles once
+  all their pages close. Record any unresolved identities.
 - Before removing a task or QA worktree, confirm no worker can still write to it. Resolve every
   recorded dispatch's resources through Orca Orchestration. Use `orca-cli` for separately created,
   run-owned terminals only after confirming their identity and that no worker still uses them.
   Respect retention and ownership refusals. Record unresolved resources as partial cleanup.
-- Remove task worktrees after their branches merge.
-- If a failed task's worktree contains uncommitted or untracked changes, retain it. Record its id
-  and path in the manifest and `summary.md`, and mark cleanup `partial`.
-- Before removing a failed task's worktree, confirm that removal preserves its branch. If it does
-  not, create the local tag `orca-run/<RUN>/{slug}` at the branch tip first. Never push the tag.
+- Remove task worktrees after verified success, including `no_change`. For failed work,
+  preserve the branch. Retain dirty worktrees or any worktree whose removal could lose work.
+  Use the explicit worktree id and check Orca's removal receipt for the branch outcome.
+  Record retained work in the manifest and summary and mark cleanup partial.
 - Apply the concurrency cap only to builders. Scout, fact-check, planner, critic, acceptance-check,
   browser-verification, reviewer, and QA terminals are additional phase-bound resources.
+
+## Browser testing
+
+Use `orca-cli` and load its bundled `references/browser.md`. Open a visible Orca browser pane
+beside your terminal in the assigned worktree with `tab create --split right`. Use disposable
+test data. Select a run-owned isolated profile with `--profile` when opening the page,
+unless an existing test session is authorised.
+Leave the user's tabs, profiles and active worktree alone.
+
+Send the coordinator the worktree, page and run-owned profile ids when created. Target each
+page explicitly with `--page <browserPageId>`. Use Orca screenshots and copy the returned
+files into the assigned evidence directory with unique names. Redact sensitive details.
+
+Close only the pages you created and stop servers you started. Report any resources still
+open. If browser testing is unavailable, continue useful code-level checks and identify
+the behaviour that remains unverified for the coordinator's readiness decision.
 
 ## 8.0 Operational safety
 
@@ -162,8 +166,6 @@ The phase says what happens when the retry also fails.
 - Workers write code only in their assigned worktree.
 - Workers write under `<RUNDIR>` only to their designated files.
 - Enforce read-only workers through the read-only check above.
-- When `qa_policy` is `run`, QA may write only:
-  - its disposable worktree;
-  - `<RUNDIR>/scratch/qa-findings.md`;
-  - `<RUNDIR>/screenshots/`.
+- Builders and QA write reports and QA screenshots only in their assigned `<OUTPUT_DIR>`.
+  The coordinator collects these into the run record. QA experiments stay in its disposable worktree.
 - Never merge the QA branch.

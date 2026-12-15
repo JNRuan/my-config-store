@@ -128,5 +128,5 @@ Give exact commands for final project checks, full suites, builds, and end-to-en
 
 Record exact commands for Install, Build, Test, Lint, Typecheck, Format check, Format write, and
 Dev server with its port, using `none` where applicable. Record the repository's commit style
-and what the `orca.yaml` setup hook does. Keep Format check and Format write separate: verification
+and which setup steps actually ran in the integration worktree. Keep Format check and Format write separate: verification
 runs the check form, while the write form changes files. Workers copy commands without reinterpretation.

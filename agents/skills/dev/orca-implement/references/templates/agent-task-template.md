@@ -46,7 +46,7 @@ implementing it. The coordinator must revise, critique, and obtain approval of t
 
 ## Inputs from completed tasks
 
-{For each dependency task, what it produced that this task uses, taken from its report after merge:
+{For each dependency task, what it produced that this task uses, taken from its verified report:
 exported names, file paths, schema changes, decisions it made within its contracts. `None` when the
 task has no dependencies.}
 
@@ -62,7 +62,7 @@ for deferral without pausing the run.
 
 ## Assumptions
 
-- Validated: {each assumption scouting or a merged task confirmed, with its `path:line` evidence}
+- Validated: {each assumption scouting or a verified task confirmed, with its `path:line` evidence}
 - Open, yours to verify: {each assumption the plan's Assumptions section names this task to verify.
   Confirm it against the code before building on it.}
 
@@ -107,7 +107,7 @@ Worktree (absolute): {task worktree path from the worktree-create response}
 Branch: {task branch name captured from that worktree}
 
 All work happens in this worktree. It is a fresh checkout. When Setup hook is `none` or does not
-install dependencies, run the Install command before anything else. Anchor every shell command and
+install dependencies, use the authorised Install command before checks. Anchor every shell command and
 file operation to the absolute worktree path. A `cd` in one command does not move your session.
 
 ## Working with the coordinator
@@ -127,7 +127,7 @@ and create no commit.
 
 Write the full report to this absolute path:
 
-<RUNDIR>/tasks/{seq}-{slug}-report.md
+<OUTPUT_DIR>/report.md
 
 Include:
 

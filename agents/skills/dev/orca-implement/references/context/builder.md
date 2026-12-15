@@ -18,7 +18,7 @@ Resolve:
 - the plan and pinned contracts;
 - project commands and commit style;
 - verification requirements;
-- the absolute report path.
+- the absolute report path `<OUTPUT_DIR>/report.md` from `references/routing.md`.
 
 ## Orca task spec
 

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Render <RUNDIR>/run-page.html from run-state.json and timeline.md.
 
 Usage: render-run-page.py <RUNDIR>
@@ -7,6 +6,8 @@ Write the standalone local page and print its path. Read the local publication
 receipt when present without changing the committed delivery snapshot.
 Standard library only.
 """
+
+from __future__ import annotations
 
 import html
 import json
@@ -17,10 +18,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 try:
+    from datetime import UTC
+except ImportError:  # Python before 3.11
+    UTC = timezone(timedelta(0), "UTC")
+
+try:
     from zoneinfo import ZoneInfo
 
     LOCAL_TZ = ZoneInfo("Australia/Brisbane")  # AEST all year, no daylight shift
-except Exception:  # no tz database on this host
+except (ImportError, KeyError):  # no zoneinfo module or tz database on this host
     LOCAL_TZ = timezone(timedelta(hours=10), "AEST")
 
 PHASES = [
@@ -37,9 +43,14 @@ PHASES = [
 ]
 WAITING_PHASES = {"understanding", "plan_gate"}
 WAITING_STATUSES = {"awaiting_input"}
-TERMINAL_OK = {"pr"}
+TERMINAL_OK = {"pr", "no_change"}
 TERMINAL_BAD = {"failed", "blocked"}
-TEMPLATE = Path(__file__).resolve().parent.parent / "references" / "templates" / "run-page.html"
+TEMPLATE = (
+    Path(__file__).resolve().parent.parent
+    / "references"
+    / "templates"
+    / "run-page.html"
+)
 
 
 def esc(value):
@@ -55,9 +66,9 @@ def rail(phase, status, phases):
     current = keys.index(phase) if phase in keys else -1
     out = []
     for i, (key, label) in enumerate(phases):
-        if status in TERMINAL_OK:
-            cls = "done"
-        elif i < current:
+        if status == "no_change" and key == "pr":
+            label, cls = "No PR needed", "pending"
+        elif status in TERMINAL_OK or i < current:
             cls = "done"
         elif i == current:
             if status in TERMINAL_BAD:
@@ -68,9 +79,11 @@ def rail(phase, status, phases):
                 cls = "active"
         else:
             cls = "pending"
-        state = {"failed": status, "waiting": "waiting on you", "active": "in progress"}.get(
-            cls, ""
-        )
+        state = {
+            "failed": status,
+            "waiting": "waiting on you",
+            "active": "in progress",
+        }.get(cls, "")
         small = f"<small>{esc(state)}</small>" if state else ""
         out.append(f'<li class="{cls}"><span>{esc(label)}{small}</span></li>')
     return "".join(out)
@@ -79,6 +92,8 @@ def rail(phase, status, phases):
 def now_state(phase, status, draft):
     if phase not in {k for k, _ in PHASES} and status not in TERMINAL_OK | TERMINAL_BAD:
         return "active", f"In progress, phase {phase!r} not recognised"
+    if status == "no_change":
+        return "done", "No changes needed"
     if status in TERMINAL_OK:
         return "done", "Delivered as a draft PR" if draft else "Delivered"
     if status in TERMINAL_BAD:
@@ -99,7 +114,7 @@ def read_timeline(path):
         m = re.match(r"^-\s+(\S+)(?:\s+(.*?))?\s*$", line)
         if m:
             events.append((m.group(1), m.group(2) or ""))
-    fallback = datetime.min.replace(tzinfo=timezone.utc)
+    fallback = datetime.min.replace(tzinfo=UTC)
     events.sort(key=lambda e: parse_time(e[0]) or fallback)
     return events
 
@@ -108,13 +123,15 @@ def parse_time(stamp):
     if not stamp:
         return None
     try:
-        dt = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        if sys.version_info < (3, 11) and stamp.endswith("Z"):
+            stamp = stamp[:-1] + "+00:00"
+        dt = datetime.fromisoformat(stamp)
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
     except ValueError:
         pass
     for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%MZ"):
         try:
-            return datetime.strptime(stamp, fmt).replace(tzinfo=timezone.utc)
+            return datetime.strptime(stamp, fmt).replace(tzinfo=UTC)
         except ValueError:
             continue
     return None
@@ -149,7 +166,9 @@ def read_decisions(brief):
     if not brief.exists():
         return []
     text = brief.read_text(encoding="utf-8")
-    m = re.search(r"^## Constraints\s*$(.*?)(?=^## |\Z)", text, re.S | re.M)
+    m = re.search(
+        r"^## Constraints\s*$(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE
+    )
     if not m:
         return []
     items = []
@@ -169,7 +188,7 @@ def first_paragraph(path, heading):
     m = re.search(
         r"^## " + re.escape(heading) + r"\s*$(.*?)(?=^## |\Z)",
         path.read_text(encoding="utf-8"),
-        re.S | re.M,
+        re.DOTALL | re.MULTILINE,
     )
     if not m:
         return ""
@@ -185,7 +204,9 @@ def first_paragraph(path, heading):
 
 def read_title(brief, fallback):
     if brief.exists():
-        m = re.search(r"^# Brief:\s*(.+)$", brief.read_text(encoding="utf-8"), re.M)
+        m = re.search(
+            r"^# Brief:\s*(.+)$", brief.read_text(encoding="utf-8"), re.MULTILINE
+        )
         if m:
             return m.group(1).strip()
     return fallback
@@ -197,7 +218,9 @@ def stat(value, label):
 
 def task_rows(tasks):
     rows = []
-    for t in sorted(tasks, key=lambda t: (len(str(t.get("seq") or "")), str(t.get("seq") or ""))):
+    for t in sorted(
+        tasks, key=lambda t: (len(str(t.get("seq") or "")), str(t.get("seq") or ""))
+    ):
         status = t.get("status") or "pending"
         cls = {
             "merged": "done",
@@ -219,8 +242,11 @@ def task_rows(tasks):
             retries.append("replacement worker")
         if t.get("verify_fix_cycles"):
             retries.append(
-                f"{t['verify_fix_cycles']} fix cycle" + ("s" if t["verify_fix_cycles"] != 1 else "")
+                f"{t['verify_fix_cycles']} fix cycle"
+                + ("s" if t["verify_fix_cycles"] != 1 else "")
             )
+        if t.get("integration_fix_waves"):
+            retries.append(f"integration waves: {t['integration_fix_waves']}")
         rows.append(
             "<tr>"
             f'<td class="mono">{esc(t.get("seq"))}</td>'
@@ -232,7 +258,10 @@ def task_rows(tasks):
             f'<td class="mono">{esc(short(t.get("merge_commit")))}</td>'
             "</tr>"
         )
-    return "".join(rows) or '<tr><td colspan="7" class="muted">No tasks registered yet.</td></tr>'
+    return (
+        "".join(rows)
+        or '<tr><td colspan="7" class="muted">No tasks registered yet.</td></tr>'
+    )
 
 
 def counts(d, order):
@@ -247,82 +276,102 @@ def with_counts(text, c):
     return f"{text} · {c}" if c else text
 
 
+PANEL_SIZE = 2
+
+
+def report_count(reports: list[str] | None) -> int:
+    """A reviewer has one stable report path per round, including retries."""
+    return len(
+        {path for path in reports or [] if isinstance(path, str) and path.strip()}
+    )
+
+
+def security_coverage(rounds: list[dict]) -> str:
+    selected = [r for r in rounds if r.get("security_lenses_run", True)]
+    if not selected:
+        return "—"
+    received = sum(report_count(r.get("security_reviewer_reports")) for r in selected)
+    return f"{received}/{PANEL_SIZE * len(selected)}"
+
+
+def panel_result(received: int, closed: bool) -> tuple[str, str]:
+    if received == PANEL_SIZE:
+        return "complete", "done"
+    if not closed:
+        return "in progress", "active"
+    return ("partial" if received else "no reports"), "failed"
+
+
 def review_rows(manifest):
-    """One row per review stage: (stage, head, fix waves, outcome text, pill class)."""
+    """Show reviewer coverage independently of findings and workflow decisions."""
     rows = []
-    pr = manifest.get("plan_review") or {}
-    crit = (pr.get("rounds") or [{}])[0] or {}
-    if pr.get("rounds_run") or crit.get("start_head"):
-        reason = pr.get("stop_reason")
-        cls = "done" if reason == "critique complete" else "failed" if reason else "active"
+    finished = manifest.get("status") in TERMINAL_OK | TERMINAL_BAD | {"ready_for_pr"}
+    plan = manifest.get("plan_review") or {}
+    critiques = plan.get("rounds") or []
+    for index, crit in enumerate(critiques, 1):
+        received = report_count(crit.get("critique_reports"))
+        triaged = bool(crit.get("output"))
+        closed = (
+            triaged
+            or index < len(critiques)
+            or finished
+            or bool(plan.get("stop_reason"))
+        )
+        result, cls = panel_result(received, closed)
+        if not closed and received == PANEL_SIZE:
+            result, cls = "in triage", "active"
+        if triaged and received:
+            result = with_counts(
+                result,
+                counts(crit.get("accepted_findings"), ("blocking", "risky", "note")),
+            )
+        if crit.get("missing_lenses"):
+            result += " · missing " + ", ".join(crit["missing_lenses"])
         rows.append(
             (
-                "Plan critique",
+                f"Plan critique r{crit.get('round', index)}",
                 short(crit.get("start_head")),
+                f"{received}/{PANEL_SIZE}",
                 "",
-                with_counts(
-                    reason or "in progress",
-                    counts(crit.get("accepted_findings"), ("blocking", "risky", "note")),
-                ),
+                result,
                 cls,
             )
         )
     bv = manifest.get("browser_verification") or {}
-    for r in manifest.get("review_rounds") or []:
-        n = r.get("round")
-        try:
-            n = int(n)
-        except (TypeError, ValueError):
-            pass
+    rounds = manifest.get("review_rounds") or []
+    for index, r in enumerate(rounds, 1):
+        n = r.get("round", index)
         head = short(r.get("start_head"))
-        reason = r.get("stop_reason")
-        if reason:
-            cls = "done"
-        elif r.get("severe_fix_merged"):
-            reason, cls = "severe fix merged, next round", "active"
-        else:
-            reason, cls = "in progress", "active"
         af = r.get("accepted_findings") or {}
-        sev = ("critical", "high", "medium")
-        rows.append(
-            (
-                f"Code review r{n}",
-                head,
-                r.get("fix_waves") or 0,
-                with_counts(reason, counts(af.get("code"), sev)),
-                cls,
-            )
+        triaged = bool(
+            r.get("review_path") or r.get("stop_reason") or r.get("severe_fix_merged")
         )
-        if r.get("security_lenses_run", True):
-            done = len(r.get("security_reviewer_reports") or [])
-            sec_counts = counts(af.get("security"), sev)
-            sec_cls = (
-                "failed"
-                if (af.get("security") or {}).get("critical")
-                or (af.get("security") or {}).get("high")
-                else ("done" if done else "active")
-            )
-            rows.append(
-                (
-                    f"Security review r{n}",
-                    head,
-                    "",
-                    with_counts("completed" if done else "in progress", sec_counts if done else ""),
-                    sec_cls,
+        closed = (
+            triaged
+            or index < len(rounds)
+            or finished
+            or manifest.get("code_review_complete")
+        )
+        for kind in ("code", "security"):
+            stage = f"{kind.title()} review r{n}"
+            if kind == "security" and not r.get("security_lenses_run", True):
+                reason = with_counts("skipped", r.get("security_skip_reason"))
+                rows.append((stage, head, "—", "", reason, "pending"))
+                continue
+            received = report_count(r.get(f"{kind}_reviewer_reports"))
+            result, cls = panel_result(received, bool(closed))
+            findings = af.get(kind) or {}
+            if received and triaged:
+                result = with_counts(
+                    result, counts(af.get(kind), ("critical", "high", "medium"))
                 )
-            )
-        else:
-            rows.append(
-                (
-                    f"Security review r{n}",
-                    head,
-                    "",
-                    "skipped"
-                    + (f", {r['security_skip_reason']}" if r.get("security_skip_reason") else ""),
-                    "pending",
-                )
-            )
-        if n == 1 and bv.get("policy") == "run":
+                if findings.get("critical") or findings.get("high"):
+                    cls = "failed"
+            if kind == "code":
+                result = with_counts(result, r.get("stop_reason"))
+            waves = (r.get("fix_waves") or 0) if kind == "code" else ""
+            rows.append((stage, head, f"{received}/{PANEL_SIZE}", waves, result, cls))
+        if str(n) == "1" and bv.get("policy") == "run":
             result = r.get("browser_result") or bv.get("result")
             cls = {"passed": "done", "failed": "failed", "not verified": "pending"}.get(
                 result, "active"
@@ -332,43 +381,55 @@ def review_rows(manifest):
                 (
                     f"Browser verification r{n}",
                     head,
+                    "—",
                     "",
                     with_counts(
                         result or "in progress",
-                        f"{bcount} finding" + ("s" if bcount != 1 else "") if bcount else "",
+                        f"{bcount} finding" + ("s" if bcount != 1 else "")
+                        if bcount
+                        else "",
                     ),
                     cls,
                 )
             )
-        elif n == 1 and bv.get("policy") == "not_needed":
-            rows.append((f"Browser verification r{n}", head, "", "not needed", "pending"))
+        elif str(n) == "1" and bv.get("policy") == "not_needed":
+            rows.append(
+                (f"Browser verification r{n}", head, "—", "", "not needed", "pending")
+            )
     qa = manifest.get("qa") or {}
     if qa.get("status") not in (None, "pending") or qa.get("head"):
         status = qa.get("status") or "pending"
-        text = status + (f", {qa['reason']}" if qa.get("reason") else "")
+        verdict = qa.get("verdict")
+        received = qa.get("dispatch_status") == "completed" or status == "completed"
+        coverage = "—" if status == "skipped" else ("1/1" if received else "0/1")
+        text = with_counts(verdict or status, qa.get("reason"))
         cls = {"completed": "done", "not_verified": "failed", "skipped": "pending"}.get(
             status, "active"
         )
+        if verdict in {"INCOMPLETE", "FAIL", "NEEDS WORK"}:
+            cls = "failed"
         rows.append(
             (
                 "Adversarial QA",
                 short(qa.get("head")),
+                coverage,
                 qa.get("fix_waves") or 0,
                 with_counts(
                     text,
                     counts(qa.get("accepted_findings"), ("critical", "high", "medium"))
-                    if status == "completed"
+                    if status == "completed" and verdict != "INCOMPLETE"
                     else "",
                 ),
                 cls,
             )
         )
     html_rows = "".join(
-        f'<tr><td>{esc(stage)}</td><td class="mono">{esc(head)}</td><td>{esc(waves)}</td>'
+        f'<tr><td>{esc(stage)}</td><td class="mono">{esc(head)}</td>'
+        f"<td>{esc(coverage)}</td><td>{esc(waves)}</td>"
         f'<td><span class="pill {cls}">{esc(text)}</span></td></tr>'
-        for stage, head, waves, text, cls in rows
+        for stage, head, coverage, waves, text, cls in rows
     )
-    return html_rows or '<tr><td colspan="4" class="muted">No reviews yet.</td></tr>'
+    return html_rows or '<tr><td colspan="5" class="muted">No reviews yet.</td></tr>'
 
 
 def main(argv):
@@ -403,27 +464,29 @@ def main(argv):
     cls, state = now_state(phase, status, manifest.get("pr_draft"))
     now_html = "<p>" + esc(events[-1][1] if events else "Run started.") + "</p>"
     if status in TERMINAL_OK | TERMINAL_BAD:
-        outcome = page_text.get("outcome") or first_paragraph(rundir / "summary.md", "Outcome")
+        outcome = page_text.get("outcome") or first_paragraph(
+            rundir / "summary.md", "Outcome"
+        )
         if outcome:
             if len(outcome) > 512:
                 outcome = outcome[:511].rstrip() + "…"
-            state = "What was built" if status in TERMINAL_OK else "Outcome"
+            if status != "no_change":
+                state = "What was built" if status == "pr" else "Outcome"
             now_html = "<p>" + esc(outcome) + "</p>"
 
     tasks = manifest.get("tasks") or []
     build = [t for t in tasks if t.get("kind") != "fix"]
     fixes = [t for t in tasks if t.get("kind") == "fix"]
-    merged = sum(1 for t in build if t.get("status") == "merged")
+    verified = sum(t.get("status") in {"merged", "no_change"} for t in build)
     pr = manifest.get("plan_review") or {}
     rounds = manifest.get("review_rounds") or []
     qa = manifest.get("qa") or {}
-    bv = manifest.get("browser_verification") or {}
     wt = manifest.get("integration_worktree") or {}
     ver = manifest.get("verification") or {}
 
     stats = "".join(
         [
-            stat(f"{merged}/{len(build)}", "build tasks merged"),
+            stat(f"{verified}/{len(build)}", "build tasks verified"),
             stat(str(len(fixes)), "fix tasks"),
             stat(
                 f"{len(rounds)}/{manifest.get('code_review_cap', '?')}",
@@ -435,11 +498,11 @@ def main(argv):
                 ),
             ),
             stat(
-                str(sum(1 for r in rounds if r.get("security_lenses_run", True))),
-                "security reviews run",
+                security_coverage(rounds),
+                "security reviewer reports received",
             ),
             stat(
-                str(qa.get("status", "pending")),
+                str(qa.get("verdict") or qa.get("status", "pending")),
                 f"adversarial QA · policy {manifest.get('qa_policy', 'pending')}",
             ),
         ]
@@ -450,7 +513,7 @@ def main(argv):
     if status in TERMINAL_OK | TERMINAL_BAD:
         ended = last_event or started
     else:
-        ended = max(t for t in (datetime.now(timezone.utc), last_event) if t)
+        ended = max(t for t in (datetime.now(UTC), last_event) if t)
     started_text = ""
     if started:
         started_text = (
@@ -459,33 +522,54 @@ def main(argv):
             f"{esc(elapsed(started, ended))} "
             + ("total" if status in TERMINAL_OK | TERMINAL_BAD else "so far")
         )
+    plan_state = pr.get("stop_reason")
+    if not plan_state:
+        plan_state = (
+            "unfinished"
+            if status in TERMINAL_BAD
+            else "in progress"
+            if pr.get("rounds")
+            else "pending"
+        )
     details = "".join(
         f"<dt>{esc(k)}</dt><dd>{v}</dd>"
         for k, v in [
             ("Source", esc(manifest.get("source") or "ad-hoc")),
+            ("Plan critique", esc(plan_state)),
             ("Started", started_text or "unknown"),
             (
                 "Target",
-                f'<span class="mono">{esc(manifest.get("base_ref"))}</span> at '
-                f'<span class="mono">{esc(short(manifest.get("base_sha")))}</span>',
+                (
+                    f'<span class="mono">{esc(manifest.get("base_ref"))}</span> at '
+                    f'<span class="mono">{esc(short(manifest.get("base_sha")))}</span>'
+                ),
             ),
-            ("Start ref", f'<span class="mono">{esc(manifest.get("start_ref") or "none")}</span>'),
+            (
+                "Start ref",
+                f'<span class="mono">{esc(manifest.get("start_ref") or "none")}</span>',
+            ),
             (
                 "Worktree",
-                f"{esc(wt.get('origin', 'created'))} · "
-                f'<span class="mono">{esc(wt.get("branch"))}</span> · '
-                f'<span class="mono">{esc(wt.get("path"))}</span>',
+                (
+                    f"{esc(wt.get('origin', 'created'))} · "
+                    f'<span class="mono">{esc(wt.get("branch"))}</span> · '
+                    f'<span class="mono">{esc(wt.get("path"))}</span>'
+                ),
             ),
             (
                 "Tiers",
-                f"plan review {esc(manifest.get('plan_review_tier'))} · "
-                f"run complexity {esc(manifest.get('run_complexity'))}",
+                (
+                    f"plan review {esc(manifest.get('plan_review_tier'))} · "
+                    f"run complexity {esc(manifest.get('run_complexity'))}"
+                ),
             ),
             (
                 "Fix waves",
-                f"verification {esc(ver.get('fix_waves') or 0)} · "
-                f"post-review {esc(ver.get('post_review_fix_waves') or 0)} · "
-                f"QA {esc(qa.get('fix_waves') or 0)}",
+                (
+                    f"verification {esc(ver.get('fix_waves') or 0)} · "
+                    f"post-review {esc(ver.get('post_review_fix_waves') or 0)} · "
+                    f"QA {esc(qa.get('fix_waves') or 0)}"
+                ),
             ),
         ]
     )
@@ -502,7 +586,11 @@ def main(argv):
         goal = first_paragraph(plan, "Overview")
     if len(goal) > 512:
         goal = goal[:511].rstrip() + "…"
-    goal_html = f'<p class="goal"><span class="eyebrow">Goal</span>{esc(goal)}</p>' if goal else ""
+    goal_html = (
+        f'<p class="goal"><span class="eyebrow">Goal</span>{esc(goal)}</p>'
+        if goal
+        else ""
+    )
     decisions_html = (
         "<ul>" + "".join(f"<li>{esc(d)}</li>" for d in decisions) + "</ul>"
         if decisions
@@ -527,8 +615,10 @@ def main(argv):
     values = {
         "title": esc(title),
         "run_name": esc(manifest.get("run_name")),
-        "base": esc(manifest.get("base_ref")) + " @ " + esc(short(manifest.get("base_sha"))),
-        "updated": esc(fmt_updated(datetime.now(timezone.utc))),
+        "base": esc(manifest.get("base_ref"))
+        + " @ "
+        + esc(short(manifest.get("base_sha"))),
+        "updated": esc(fmt_updated(datetime.now(UTC))),
         "pr_link": pr_link,
         "goal": goal_html,
         "rail": rail(phase, status, phases),

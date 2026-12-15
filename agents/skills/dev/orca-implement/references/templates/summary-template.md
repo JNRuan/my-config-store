@@ -3,7 +3,7 @@
 Write `<RUNDIR>/summary.md` in exactly this shape. The summary is the run narrative. It tells what
 happened. The manifest, plan, reviews, and reports hold the detail, so point to them rather than
 repeat them. Start it in Phase 0 and add to it as the run proceeds. Complete it before the final artefact
-commit or when the run aborts. `finished` records that time.
+commit or when the run ends locally. `finished` records that time.
 
 ```markdown
 ---
@@ -20,6 +20,8 @@ finished: {ISO 8601 UTC, or pending}
 Summarise what the branch delivers and the intended PR readiness in one paragraph. For a draft,
 lead with the material blockers. Link to `review.html` for approved versus delivered design,
 evidence and review coverage. Publication occurs later and is recorded locally.
+
+For `no_change`, explain what already satisfies the approved outcome and cite the verification.
 
 For a failed or blocked run: one paragraph giving the status, what the run attempted, and what
 failed, then a list of every preserved branch.

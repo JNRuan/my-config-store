@@ -4,7 +4,7 @@
 through [Orca's CLI](https://github.com/stablyai/orca).
 
 It takes a GitHub issue, Linear issue, specification, or prompt through planning, implementation,
-verification, review, and optional adversarial QA, then opens a pull request.
+verification, review, and optional adversarial QA, then opens a pull request when there is a change to deliver.
 
 This repository contains the skill. [Orca](https://github.com/stablyai/orca) is the external
 orchestration runtime and CLI it uses.
@@ -51,13 +51,13 @@ assignments. This README describes roles and phases without repeating them.
 6. **Plan approval**: resolves human feedback and obtains approval of the final plan and referenced
    assets before implementation. Material revisions return through critique before approval.
 7. **Build**: registers the build tasks and their dependencies, then dispatches workers as
-   dependencies merge.
-8. **Verify and integrate**: checks, fixes, and merges each task before releasing its dependants.
+   dependencies are verified and finalised.
+8. **Verify and integrate**: releases dependants after a verified merge or a verified `no_change`.
    A worker then runs `simplify-code` in apply mode on the run's changes, preserving approved
    behaviour and contracts. Worthwhile deferred suggestions go into one optional PR comment.
 9. **Whole-run verification**: runs the project checks, sends a routed read-only worker to verify
    every acceptance criterion, turns unmet criteria into fix tasks, and records any remaining gaps.
-   Later passes re-check only the criteria a fix affected.
+   Later passes assess direct and indirect effects and revisit uncertain evidence.
 10. **Review**: runs the routed code and security review lenses, with browser verification in
     parallel in the first round. A later round runs only after a Critical or High fix, up to the
     approved cap. It confirms the previous round's fixes and reports only new findings.
@@ -66,7 +66,10 @@ assignments. This README describes roles and phases without repeating them.
 12. **PR**: cleans up, judges readiness, commits the selected artefacts once, then uses
     `pr-create` to publish only the run branch and verify the PR. No commits or pushes follow.
 
-The human approves both the brief and final plan, then the coordinator runs autonomously to the PR.
+If the approved outcome already holds and the branch has no implementation changes to deliver,
+the run finishes locally as `no_change`. Inherited branch changes still qualify for delivery.
+
+The human approves both the brief and final plan, then the coordinator runs autonomously.
 Material changes to the approved plan return through critique and human approval before affected
 work proceeds. It also pauses for critical decisions or recovery authorisation required by Orca
 Orchestration. Material outstanding work or uncertainty warrants a draft PR that explains why.
@@ -93,7 +96,11 @@ The environment must provide:
 - the worker runtimes, sandbox profiles, and launch commands required by
   [`references/routing.md`](./references/routing.md);
 - GitHub tooling for GitHub intake and PR creation;
-- a working Linear connection for Linear intake.
+- the bundled Orca `orchestration` and `orca-cli` guides, plus `orca-linear` and a connected
+  Linear workspace for Linear intake.
+
+Browser verification and QA use visible Orca browser panes with isolated test profiles.
+When unavailable, workers report the coverage gap and continue useful code-level checks.
 
 Install Orca from its [official repository](https://github.com/stablyai/orca). The upstream project
 documents desktop downloads and package-manager installation, including:
@@ -108,7 +115,14 @@ The coordinator uses Orca Orchestration through the `orchestration` skill for su
 including assignment, messages, follow-ups, recovery, and cleanup. It uses `orca-cli` for other Orca
 resources. These skills own CLI mechanics; this pipeline owns workflow and verification policy.
 Workers launch through the nono sandbox commands in `references/routing.md` before registration
-with Orca Orchestration.
+with Orca Orchestration. The coordinator registers custom terminals, follows Orca's release
+instructions and preserves sandbox settings for follow-ups. Worktrees inherit repository setup
+policy after the coordinator checks the setup scripts.
+
+Builders and QA request read access to the shared record and write access to a dedicated
+output directory. A broader grant in a nono profile still applies. The coordinator collects
+their reports and screenshots. The local status page shows every plan critique and counts
+usable reviewer reports separately from QA verdicts.
 
 This README does not duplicate CLI syntax. See
 [`references/orca-mechanics.md`](./references/orca-mechanics.md) for the pipeline's ownership,
@@ -124,7 +138,7 @@ Each run keeps its artifacts inside the integration worktree at:
 
 The coordinator keeps the record local until delivery. Implementation commits preserve code
 progress. Keep the integration worktree for recovery. Paused, failed and cancelled runs leave
-their records on disk.
+their records on disk when setup reached manifest creation.
 
 One final commit before publication contains:
 
@@ -140,7 +154,7 @@ timeline and verified PR receipt in `scratch/publication.json`. It is never publ
 The committed snapshot stays at `ready_for_pr` even after publication. Resume checks Git
 and GitHub before retrying any interrupted publication step.
 
-The integration worktree and run branch survive until the PR merges. The coordinator removes task
+The integration worktree and run branch remain available for inspection. The coordinator removes task
 and QA worktrees using only the ids recorded in the manifest.
 
 ## References

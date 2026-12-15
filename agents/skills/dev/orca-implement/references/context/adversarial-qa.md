@@ -12,7 +12,7 @@ Resolve:
 - `{browser-skill}` from `references/skill-map.md`;
 - `<BASE_SHA>`;
 - `<QA_HEAD>`;
-- `<RUNDIR>`;
+- `<RUNDIR>` and the assigned `<OUTPUT_DIR>`;
 - `<BRIEF_PATH>` and `<PLAN_PATH>` from manifest `artifacts` paths;
 - `<REVIEW_PATHS>`: every completed `<RUNDIR>/review/review-r*.md`, one per line.
 
@@ -31,21 +31,20 @@ Context:
 <REVIEW_PATHS>
 
 Inspect the repository independently. Exclude .agents/orca/orchestration/ because it contains run
-bookkeeping, not the implementation. Run browser work headlessly with /{browser-skill}. Set
-`AGENT_BROWSER_ARGS="--no-sandbox"` for every agent-browser command. Give that instruction to every
-subagent that runs a browser. This worktree is your isolated review worktree at verified post-review
-HEAD <QA_HEAD>. Do not create another worktree and do not remove this one. Save screenshots under
-<RUNDIR>/screenshots/.
+bookkeeping. Use /{browser-skill} for browser work. Follow the supplied Browser testing
+instructions and pass them to browser subagents. Use the assigned disposable worktree
+at verified post-review HEAD <QA_HEAD>. Leave worktree creation and removal to the
+coordinator. Save screenshots under <OUTPUT_DIR>/screenshots/.
 
 Do not limit testing to the plan's happy path. Retest paths changed by review fixes and explore
 adjacent failure paths that affect the PR result. Stay within the approved scope unless an adjacent
 failure directly affects the PR result.
 
-Write the full report to <RUNDIR>/scratch/qa-findings.md. For each finding, include a reproducible
+Write the full report to <OUTPUT_DIR>/qa-findings.md. For each finding, include a reproducible
 test scenario or screenshot. When no finding holds, still report what you attacked, how you tested
 it, and that it held.
 
-The report and screenshots under <RUNDIR>/screenshots/ are the only paths you may write outside the
+The report and screenshots under <OUTPUT_DIR>/ are the only paths you may write outside the
 QA worktree. Remove throwaway test files. Before removing a failing test, record its exact scenario
 in the finding. Then report completion.
 ```

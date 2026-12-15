@@ -8,8 +8,8 @@ disable-model-invocation: true
 ---
 # /orca-implement
 
-You are the coordinator. You take one task from intake to an open, reviewed PR: plan it, dispatch
-workers to build it, verify their work, run a cross-model review, and open the PR.
+You are the coordinator. You take one task from intake through planning, implementation, verification and cross-model
+review. Open a PR when there is work to deliver.
 
 ## Run-wide rules
 
@@ -38,7 +38,7 @@ The run has these human touchpoints:
 4. a critical decision or a recovery decision required by Orca Orchestration, only when one arises;
 5. PR review.
 
-After human approval of the brief and final plan, continue autonomously to the PR.
+After human approval of the brief and final plan, continue autonomously through delivery.
 Record each judgement in `summary.md`.
 
 Propose architecture, task boundaries, contracts, and review depth in the plan for human approval.
@@ -65,8 +65,8 @@ Report what happened. Use `references/run-state.md` as the sole manifest schema.
 the final delivery snapshot. Record publication locally as Phase 9 describes.
 
 Keep the run record on disk. Implementation commits preserve code progress. Commit the
-selected run artefacts once in Phase 9. Pauses, cancellations and failures keep their
-records local.
+selected run artefacts once before PR delivery. Pauses, cancellations, failures and verified
+no-change runs keep their records local.
 
 Keep secrets and private data out of worker packets, reports, logs, images and comments.
 Use sanitised excerpts of command output throughout. Omit evidence that cannot be safely
@@ -97,7 +97,7 @@ Append one line to `<RUNDIR>/timeline.md` at each transition in the form
 `- <ISO 8601 UTC> <what happened>`. The newest event tells the human what happened and
 what the run is waiting on. Set `run_page.outcome` before delivery or abort.
 
-Render the same standalone page at phase boundaries, task merges, review rounds, human
+Render the same standalone page at phase boundaries, task finalisation, review rounds, human
 touchpoints, abort and publication. `<SKILL-DIR>` contains this file.
 
 ```bash
@@ -141,7 +141,8 @@ skills. This skill owns workflow, verification, resource ownership, and safety.
 Resolve the argument:
 
 - **GitHub issue** (`#123` or issue URL): `gh issue view <n> --json title,body,comments`
-- **Linear issue** (`ABC-123` or Linear URL): `orca linear issue <ref> --full --json`
+- **Linear issue** (`ABC-123` or Linear URL): load `orca-linear` and read the full issue context
+  for the supplied key or URL. Use the issue's workspace when known.
 - **File path** (markdown docs, specs): read it directly.
 - **Resume** (`resume` followed by a run name or a run folder path): a fresh coordinator session
   takes over an existing run. Follow [Resume a run](#resume-a-run) instead of Phase 0.
@@ -249,12 +250,18 @@ Complete every step in order before Phase 1.
 
 6. **Bind the Orca Run.**
 
-   Create the Orca Run with objective `<RUN>`. Record the run id when you initialise
-   `run-state.json`.
+   Create the Orca Run with objective `<RUN>`. Retain the Run id and creation receipts
+   until you can record them in the manifest. If setup fails before then, use those
+   receipts to reconcile run-owned resources. Preserve useful work, report the failure
+   and any unresolved identities, and stop without requiring a run folder.
 
    Associate every task with that run id. Tasks and messages outside that run are not yours.
 
 7. **Choose the integration worktree.**
+
+   Inspect the repository's setup configuration and relevant scripts at the selected
+   starting revision. Apply the setup policy in [Manage terminals and
+   worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees).
 
    Adopt the current worktree when step 2 found it Orca-managed and linked, and `start_ref` is set
    and differs from `base_ref`. Take `<WT>` and `<WT-PATH>` from the `orca worktree current` output
@@ -262,38 +269,16 @@ Complete every step in order before Phase 1.
    The human's existing terminals in that worktree are not run resources. Record
    `integration_worktree.origin` as `adopted`.
 
-   Otherwise create the worktree named `<RUN>` with `--setup run`. Pass `--base-branch <start_ref>`
-   when `start_ref` is set and `--base-branch <base_ref>` otherwise. Link it to the source issue
-   when one exists. Record `integration_worktree.origin` as `created`. Wait for the setup terminal
-   as [Manage terminals and worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees)
-   requires.
-
-   After creation, when the primary checkout has `.env` and the worktree does not, stop before
-   creating anything else. Print this command for the human, wait for them to say in the
-   conversation that they ran it, and check again with `test -f` before continuing:
-
-   ```bash
-   cp -n "<PRIMARY-PATH>/.env" "<WT-PATH>/.env"
-   ```
-
-   Check presence with `test -f` only. Never read, print, or copy the file yourself.
-
-   A duplicate-name failure means another run holds the name. Adjust the slug and retry.
+   Otherwise create the worktree named `<RUN>` with `--base-branch <start_ref>` if set or
+   `--base-branch <base_ref>` otherwise. Link the source issue when available.
+   Record `integration_worktree.origin` as `created`.
 
    Capture these values from Orca's JSON response:
 
    - `<WT>`, the worktree id;
    - `<WT-PATH>`, the absolute worktree path.
 
-   Capture the Orca-derived branch. Use only captured names from this point onwards.
-
-   ```bash
-   git -C <WT-PATH> branch --show-current
-   # Record the result as <RUN-BRANCH>.
-
-   git -C <WT-PATH> rev-parse HEAD
-   # Must equal START_SHA. Investigate a mismatch before proceeding. Never reset user work.
-   ```
+   Capture the actual branch as `<RUN-BRANCH>`. Use only captured names from this point onwards.
 
    `<WT>` is the integration point. Task branches merge into `<RUN-BRANCH>` there, and whole-run
    verification and code review run there. Every build and fix task receives its own worktree when
@@ -338,6 +323,7 @@ Complete every step in order before Phase 1.
                                               one per security reviewer per round in which
                                               security ran
    scratch/qa-findings.md                     QA worker report, when qa_policy is run
+   scratch/outputs/<assignment>/              isolated builder and QA output paths
    scratch/history/                           earlier approved revisions and superseded reports
    scratch/publication.json                   local receipt after PR verification
    ```
@@ -354,10 +340,29 @@ Complete every step in order before Phase 1.
    creating or closing another run resource. Fill every value already known from intake, run
    creation, and worktree creation.
 
-   For a created worktree, record every auto-started terminal from the worktree-create response or
-   terminal list before any other action, then follow [Manage terminals and
-   worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees). For an adopted worktree,
-   record none.
+   Record run-owned startup resources from the creation receipt. Exclude pre-existing
+   resources in an adopted worktree. Confirm setup through [Manage terminals and
+   worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees).
+   Keep the integration worktree and manifest if setup fails. Use the abort routine
+   if recovery fails.
+
+   ```bash
+   git -C <WT-PATH> branch --show-current
+   # Confirm the recorded <RUN-BRANCH>.
+
+   git -C <WT-PATH> rev-parse HEAD
+   # Must equal START_SHA. Investigate a mismatch before proceeding. Never reset user work.
+   ```
+
+   For a created worktree, when the primary checkout has `.env` and the worktree does not, stop before
+   creating anything else. Print this command for the human, wait for them to say in the
+   conversation that they ran it, and check again with `test -f` before continuing:
+
+   ```bash
+   cp -n "<PRIMARY-PATH>/.env" "<WT-PATH>/.env"
+   ```
+
+   Check presence with `test -f` only. Never read, print, or copy the file yourself.
 
 10. **Start the summary and report the choice.**
 
@@ -373,8 +378,8 @@ Complete every step in order before Phase 1.
 Run these read-only lenses in parallel:
 
 - **Discovery**: find project mechanics, tooling commands, `.env` presence, the commit-message
-  convention, relevant code locations, and whether `orca.yaml` defines a `scripts.setup` hook and
-  what that hook does. Find the project rules: rule files that touch this task, such as `CLAUDE.md`,
+  convention and relevant code locations. Use the coordinator's setup assessment.
+  Find the project rules that touch this task, such as `CLAUDE.md`,
   `AGENTS.md`, `CONTRIBUTING.md`, `CONTEXT.md`/`GLOSSARY.md`, `DESIGN.md`, `ARCHITECTURE.md`,
   `STYLEGUIDE.md`, or `CONSTITUTION.md`, at any depth. Report their paths, not their contents.
 - **Comprehension**: establish current behaviour, affected code, and dependencies on existing code.
@@ -563,20 +568,18 @@ and reviewer task ids in their phase dispatch records, and the QA task id in the
 
 ### Dispatch ready tasks
 
-Select ready tasks only from the build-owned set. Never dispatch directly from the runtime-global
-`task-list --ready` result. Run no more builders than the concurrency cap in
+Select build-owned tasks whose dependencies are all `merged` or `no_change` in the manifest.
+Orca can mark a task ready before integration passes. Run no more builders than the concurrency cap in
 `references/routing.md`.
 
 For each ready task:
 
-1. Create worktree `<RUN>-{seq}-{slug}` from `<RUN-BRANCH>` with parent worktree `<WT>` and
-   `--setup run`. Wait for setup through [Manage terminals and
-   worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees).
-2. Capture the worktree id, absolute path, and actual branch.
-3. Handle auto-started terminals through [Manage terminals and
+1. Create worktree `<RUN>-{seq}-{slug}` from `<RUN-BRANCH>` with parent worktree `<WT>`.
+2. Record the worktree id, absolute path and actual branch.
+3. Confirm setup through [Manage terminals and
    worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees).
 4. Record the starting commit with `git -C <path> rev-parse HEAD`.
-5. Resolve every required builder-context value.
+5. Prepare the worker output directory from `references/routing.md` and resolve the builder context.
 6. Write `<RUNDIR>/tasks/{seq}-{slug}-agent-task.md` in the shape of
    `references/templates/agent-task-template.md`.
 7. Launch the routed sandboxed builder from `references/routing.md` in the task worktree and record
@@ -604,10 +607,10 @@ Handle each message that matches an active dispatch by type:
   touchpoints rule.
 - `worker_done`: for a successful outcome, run the task verification and merge procedure below.
   Handle a failed outcome through Orca Orchestration's recovery instructions and the run's retry
-  limits. After a successful merge, dispatch newly ready tasks from the build-owned set up to the
+  limits. After a verified success, dispatch newly ready tasks from the build-owned set up to the
   concurrency cap.
 
-Continue until every build-owned pipeline task is merged or permanently failed, with no unsettled
+Continue until every build-owned task is `merged`, `no_change` or `failed`, with no unsettled
 attempts. Follow-up Orca Tasks remain associated with their original pipeline task.
 
 ### Recover a stopped worker
@@ -647,8 +650,9 @@ check below passes.
 
 3. Accept a branch with no new commits only when the worker reported an explicit no-change outcome
    and the worktree is clean.
-4. Check `<RUNDIR>/tasks/{seq}-{slug}-report.md` against the current assignment and actual
-   task HEAD. Resolve missing, stale or incomplete evidence before accepting the result.
+4. Collect `<OUTPUT_DIR>/report.md` as `<RUNDIR>/tasks/{seq}-{slug}-report.md`.
+   Check it against the assignment and task HEAD. Resolve missing, stale or incomplete
+   evidence before accepting the result.
 5. Rerun every applicable project check in the task worktree, whatever the report claims. Run them
    in this order: Build, Lint, Typecheck, Tests, Format check.
 6. Compare the result with the task requirements in the plan.
@@ -667,8 +671,12 @@ After three verify-to-fix cycles, use the retry protocol.
 
 ### Merge a verified task
 
-Merge each verified task immediately. For a verified no-change simplification, follow
-[Simplify the integrated build](#simplify-the-integrated-build) instead.
+For an explicit no-change result with no new commits, verify the intended outcome against the integrated
+HEAD, including the relevant checks. If the outcome is unmet, request the outstanding work.
+Otherwise finalise as `no_change` without a commit or merge. A fix without changes only
+resolves a finding when the original problem is demonstrably gone.
+
+Merge each verified task that produced changes immediately.
 
 1. Merge the task branch into `<RUN-BRANCH>` in `<WT>`:
 
@@ -676,7 +684,7 @@ Merge each verified task immediately. For a verified no-change simplification, f
    git -C <WT-PATH> merge --no-ff -m "orca: merge task <task-title>" <task-branch>
    ```
 
-   `--no-ff` gives every task one merge commit on `<RUN-BRANCH>`, even when a fast-forward is
+   `--no-ff` gives each merged task one merge commit on `<RUN-BRANCH>`, even when a fast-forward is
    possible. The first-parent history then reads one line per task, and `merge_commit` always names
    a real merge.
 2. Resolve a trivial text conflict yourself only under the coordinator's exceptions in the run-wide
@@ -695,33 +703,27 @@ Merge each verified task immediately. For a verified no-change simplification, f
    touches.
 
 If an integration check fails, keep the original task `completed` and its dependants blocked.
-Create a fix task from the current `<RUN-BRANCH>` without making it depend on the original task.
-Count the fix wave in `verification.fix_waves`, using the existing three-wave limit.
-Finalise the original task only after the fix merges and the affected integration checks pass.
+Allow three waves per original task, including fixes to fixes. Charge each wave to that
+task's `integration_fix_waves` before dispatch. Create the fix from the current
+`<RUN-BRANCH>` without making it depend on the original task. Finalise the original task
+only after the fix is verified and the affected checks pass. If all three waves fail,
+apply the permanent failure procedure to the original task. Keep Phase 6's allowance intact.
 
 Increment the original task's resolve-to-verify count for each conflict task. Allow at most three
 resolve-to-verify cycles. After the third failed cycle, use the retry protocol.
 
-### Finalise a merged task
+### Finalise a verified task
 
-Only after merge and integration verification pass:
-
-1. Mark the task merged in the manifest and record the merge commit as `merge_commit`.
+1. After integration passes, record `merged` and the real `merge_commit`. For a verified
+   `no_change` outcome leave `merge_commit` null and record the evidence and HEAD in `summary.md`.
 2. Allow dependent tasks to become ready.
 3. Clean up every recorded attempt's worker resources through Orca Orchestration.
 4. Follow [Manage terminals and worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees)
    for separately recorded terminals. Confirm no worker can still write to the worktree.
-5. Remove the task worktree by its recorded id and confirm removal through `orca-cli`. If cleanup
-   is unresolved or refused, retain the worktree and record partial cleanup.
-6. After its worktree is removed, delete the task branch with:
-
-   ```bash
-   git -C <WT-PATH> branch -d <task-branch>
-   ```
-
-   `-d` refuses an unmerged branch. A branch that Orca already removed with the worktree is
-   acceptable.
-
+5. Remove the task worktree by its recorded id through `orca-cli`. Confirm removal or
+   retain unresolved resources and record partial cleanup.
+6. Check the removal receipt. If the run-owned branch remains after removal, use
+   `git -C <WT-PATH> branch -d <task-branch>`. Preserve a branch Git refuses to delete.
 7. Update the manifest.
 8. Dispatch newly ready tasks from the build-owned set up to the concurrency cap.
 
@@ -763,7 +765,8 @@ changes are not independent.
 
 ### Simplify the integrated build
 
-After the planned build tasks settle, run one `{seq}-simplify` fix task in its own worktree
+After the planned build tasks settle, skip simplification if this run introduced no
+implementation changes since `<START_SHA>`. Otherwise run one `{seq}-simplify` fix task in its own worktree
 on the integrated implementation. Use the Simplify routing row and `origin_phase=simplify`.
 Give the worker the approved brief, plan and relevant contracts. Include the mapped
 `{simplify-skill}` instructions in its packet or supply a readable copy of that skill's
@@ -781,8 +784,7 @@ They neither pause the run nor affect readiness. Handle actual defects through n
 verification and review.
 
 Have the worker commit worthwhile changes in the recorded style. Verify the result through
-the normal build flow. For a verified no-change result, record `no_change` and clean up
-without a commit or merge. Otherwise merge verified changes and clean up as usual.
+the normal build flow, including its no-change path.
 
 If the worker fails or exhausts its fix cycles, preserve the verified implementation,
 follow normal failed-task retention rules, record the limitation and proceed to Phase 6
@@ -793,12 +795,12 @@ without a replacement. Check applied changes like any other task.
 Whole-run verification checks the integrated HEAD against the acceptance criteria and decides
 whether the change needs stronger review than the plan predicted.
 
-Run all checks in `<WT>` after the final task merge.
+Run all checks in `<WT>` once the build tasks settle.
 
 ### Run project checks
 
-Run the plan's Install command in `<WT>` before the first check unless the plan's Setup hook entry
-records that the setup script installs dependencies. Run it after any later merge that changes a
+Run the plan's authorised Install command in `<WT>` before the first check unless setup
+already installed the dependencies there. Run it after any later merge that changes a
 dependency manifest or lockfile. The command is idempotent.
 
 Run the commands recorded in the plan:
@@ -816,7 +818,7 @@ Verification section. Record the evidence for `summary.md`.
 ### Check acceptance criteria
 
 Read `references/context/acceptance-check.md`. The first pass covers every criterion and constraint.
-`references/context/acceptance-check.md` selects the scope of every later pass.
+On later passes let the worker assess the intervening changes against the full criteria.
 
 Dispatch the `acceptance-check-<PASS>` task to the routed worker in `<WT>`, collect, and retry once.
 If the retry fails, verify each in-scope criterion yourself and record the missing check in
@@ -857,11 +859,11 @@ Turn each failure into a fix task through the Phase 5 fix-task procedure. Put th
 its output, and the expected result in the agent task. For an unmet criterion or constraint, put it,
 the report's evidence, and the expected behaviour in the agent task.
 
-After each fix merge:
+After each verified fix:
 
 1. Rerun the failed check.
 2. Rerun any checks affected by the fix.
-3. Rerun the acceptance check for the criteria the fix affected.
+3. Rerun the acceptance check using the incremental pass instructions.
 4. Start another fix wave if a check still fails or a criterion is still unmet.
 
 Record each wave in `verification.fix_waves`. Allow at most three verification fix waves. After the
@@ -1008,7 +1010,7 @@ For each fix:
 1. Verify the task through the normal build flow.
 2. Rerun the finding's reproduction or check.
 3. Start another fix wave if the finding still reproduces.
-4. Record the fix commit and its verification evidence against the finding in the round review.
+4. Record the fix commit or verified no-change outcome and its evidence in the round review.
 
 Record each wave in the round's `fix_waves`. Allow at most three fix waves in one review round.
 After the third failed wave, record each unresolved finding under Remaining in `summary.md`, record
@@ -1032,8 +1034,8 @@ When `severe_fix_merged=false`, stop the review loop.
 1. Clean up reviewer and browser-verification workers through Orca Orchestration and their recorded
    run-owned terminals through
    [Manage terminals and worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees).
-2. If `review_fixes_applied=true`, rerun the Phase 6 project checks and the acceptance check for
-   affected criteria against the post-review HEAD. Rerun browser verification only when a fix
+2. If `review_fixes_applied=true`, rerun the Phase 6 project checks and incremental acceptance
+   check against the post-review HEAD. Rerun browser verification only when a fix
    changed UI files, and only for the pages it touched.
 3. Treat verification fixes as post-review and unreviewed. Use the Phase 6 fix procedure with its
    own three-wave limit, recorded in `verification.post_review_fix_waves`. Do not reopen code
@@ -1066,7 +1068,8 @@ When `qa_policy` is `skip`:
 2. Set `qa.status` to `skipped` and `qa.reason` to `run complexity policy` in `run-state.json`.
 3. Continue to Phase 9.
 
-When `qa_policy` is `run`, run the procedure below.
+When `qa_policy` is `run`, run the procedure below. If no builder merged changes,
+route QA across models from the highest-complexity assigned builder or, if none, the coordinator.
 
 ### Prepare the QA worktree
 
@@ -1076,11 +1079,9 @@ When `qa_policy` is `run`, run the procedure below.
    QA_HEAD=$(git -C <WT-PATH> rev-parse HEAD)
    ```
 
-2. Create a disposable worktree named `<RUN>-qa` from the current `<RUN-BRANCH>`, using `<WT>` as
-   its parent worktree and `--setup run`. Wait for setup through [Manage terminals and
-   worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees).
+2. Create a disposable worktree named `<RUN>-qa` from the current `<RUN-BRANCH>` with parent `<WT>`.
 3. Record its id, absolute path, and actual branch.
-4. Handle auto-started terminals through [Manage terminals and
+4. Confirm setup through [Manage terminals and
    worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees).
 5. Confirm that the QA worktree HEAD equals `QA_HEAD`.
 
@@ -1088,17 +1089,19 @@ The QA worktree is disposable. Never merge its branch.
 
 ### Run and collect QA
 
-Read `references/context/adversarial-qa.md`. Dispatch the `<RUN>-qa` task to the routed QA worker in
+Prepare the worker output directory from `references/routing.md`. Read
+`references/context/adversarial-qa.md`. Dispatch the `<RUN>-qa` task to the routed QA worker in
 the QA worktree through Orca Orchestration, using the sandbox commands in `references/routing.md`.
 Record the task, dispatch, worker identity, and any terminal metadata in the QA record, then collect.
 
 On successful completion:
 
-1. Confirm `<RUNDIR>/scratch/qa-findings.md` covers this assignment at `QA_HEAD`. Resolve stale
+1. Collect `<OUTPUT_DIR>/qa-findings.md` as `<RUNDIR>/scratch/qa-findings.md` and its screenshots
+   under `<RUNDIR>/screenshots/`. Confirm the report covers this assignment at `QA_HEAD`. Resolve stale
    or missing reports through the retry procedure. A valid `INCOMPLETE` verdict is evidence
    of a coverage gap. Carry material gaps into `summary.md` and the readiness decision.
-2. Set `qa.dispatch_status` to `completed`. Keep `qa.status` as `pending` until triage, accepted
-   fixes, and verification finish.
+2. Record the report verdict in `qa.verdict` and set `qa.dispatch_status` to `completed`.
+   Keep `qa.status` as `pending` until triage, accepted fixes and verification finish.
 
 On confirmed worker failure or an unusable or missing report, set `qa.dispatch_status`
 to `failed`. Follow Orca Orchestration's recovery instructions and confirm no worker can still
@@ -1144,10 +1147,10 @@ For every fix wave:
 
 1. Verify each fix task.
 2. Rerun each finding's exact reproduction.
-3. Rerun the Phase 6 project checks and the acceptance check for affected criteria. Rerun browser
+3. Rerun the Phase 6 project checks and incremental acceptance check. Rerun browser
    verification only when a fix changed UI files, and only for the pages it touched.
-4. Record the fix commit and revision-bound verification evidence against the finding in the QA
-   review and `verification.evidence`.
+4. Record the fix commit or verified no-change outcome and revision-bound evidence in the
+   QA review and `verification.evidence`.
 5. Start another wave if a finding still reproduces.
 
 Allow at most three QA fix waves. After the third failed wave, record each unresolved finding under
@@ -1164,15 +1167,24 @@ Use only handles and ids recorded in `run-state.json`.
 
 1. Resolve every recorded worker attempt's resources through Orca Orchestration. Record any retained
    or unresolved dispatch ids.
-2. Clean up separately recorded terminals through [Manage terminals and
+2. Clean up recorded browser resources and separately recorded terminals through [Manage terminals and
    worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees).
 3. Remove each remaining task or QA worktree only after confirming no worker can still write there.
    Record confirmed removals and preserve unresolved resources.
 4. Confirm cleanup using recorded identities only. Do not act on unfiltered resource lists.
-5. Keep the integration worktree until the PR merges and mark it `retained`. Its later removal with
-   `orca worktree rm` belongs to the human.
+5. Mark the integration worktree `retained`. Keep it for inspection or until the PR merges.
+   Its later removal with `orca worktree rm` belongs to the human.
 6. Set `cleanup.status` to `complete` when no removable resource remains. Otherwise set it to
-   `partial` and record every unresolved dispatch id, terminal handle, or worktree id.
+   `partial` and record unresolved dispatch, terminal, browser and worktree identities.
+
+### Check for work to deliver
+
+Before preparing any artefact commit, compare the branch with `BASE_SHA`, excluding run
+artefacts. Include inherited work intended for delivery. If there is no implementation diff
+and the approved outcome is verified, finish locally with `status=no_change`. Complete the
+summary, save the manifest, render the run page and explain the evidence to the human.
+Skip the artefact commit, push and PR. If nothing is deliverable and the outcome is unmet
+or unverified, follow the abort routine with `failed`.
 
 ### Decide PR readiness
 
@@ -1262,14 +1274,17 @@ attempt.
    - what the replacement must do differently.
 5. Resolve the original worker through Orca Orchestration's recovery and cleanup instructions.
    Confirm it stopped before starting a replacement.
-6. Launch a fresh sandboxed worker from `references/routing.md` in the same task worktree and branch.
+6. Update the task packet with the replacement's fresh report path. Launch a sandboxed
+   worker through `references/routing.md` in the same task worktree and branch.
 7. Register and assign the replacement through Orca Orchestration. Follow its same-Task recovery
    rules for execution failures and record any returned task and dispatch ids against the original
    pipeline task. Preserve its dependencies and prior attempt identities.
 
 The replacement receives its own limit of three verify-to-fix cycles.
 
-If the replacement exhausts that limit, the task fails permanently:
+If the replacement exhausts that limit, the task fails permanently.
+
+### Handle permanent task failure
 
 1. Mark the pipeline task `failed` in the manifest. Settle any outstanding Orca assignments through
    Orca Orchestration; do not rewrite a successful worker outcome as an execution failure.
@@ -1281,8 +1296,7 @@ If the replacement exhausts that limit, the task fails permanently:
 5. Record every attempt and the preserved branch in `summary.md`.
 
 Continue every task that does not depend on the failed task through dispatch, collection,
-verification, and merge. When no build task merges, run the abort routine with status `failed`.
-Otherwise continue the run: record each acceptance criterion that only failed tasks cover as
+verification and finalisation. Record each acceptance criterion that only failed tasks cover as
 `not met` with reason `task failed`, create no fix task for it, list it under Remaining in
 `summary.md` and consider its impact in Phase 9.
 
@@ -1312,13 +1326,13 @@ An explicit cancellation runs the abort routine with status `blocked`.
 
 The abort routine is safe to run more than once. It ends the run without a PR. Use it only for:
 
-- a Phase 0 setup failure, such as a worktree that fails setup twice;
-- rejection or cancellation at the understanding check, the plan gate, or a paused decision;
-- a run in which no build task merged.
+- an unrecoverable setup failure after manifest creation.
+- rejection or cancellation at the understanding check, the plan gate, or a paused decision.
+- a run with nothing to deliver and an unmet or unverified outcome.
 
 Use run status:
 
-- `failed` for a setup failure or a run in which no build task merged;
+- `failed` for a setup failure or an unsuccessful run with nothing to deliver.
 - `blocked` for a rejection or cancellation.
 
 Then:
@@ -1326,7 +1340,7 @@ Then:
 1. Mark this run's remaining non-terminal tasks `failed`.
 2. Resolve run-owned worker attempts through Orca Orchestration. Record any unsettled or unresolved
    resources; marking a pipeline task failed does not prove its worker stopped.
-3. Clean up terminals and worktrees through [Manage terminals and
+3. Clean up run-owned browser resources, terminals and worktrees through [Manage terminals and
    worktrees](references/orca-mechanics.md#70-manage-terminals-and-worktrees), preserving task branches
    and uncommitted work. Retain a worktree while its worker state is unresolved.
 4. Delete a disposable QA branch only after its worktree is removed.
@@ -1394,8 +1408,9 @@ to skip steps not yet reached. Recover missing artefacts from completed steps be
 
 Then reconcile the manifest with live state:
 
-1. Use Git to establish which task branches have merged. Mark a task `merged` in the manifest only
-   after integration verification passes.
+1. If resuming setup, finish Phase 0 using the recorded worktree. Use Git to establish which
+   branches have merged. Mark a task `merged` only after integration verification passes.
+   Preserve verified `no_change` outcomes without a merge.
 2. Treat live Orca dispatch state as authoritative over manifest dispatch status.
 3. Reconcile active and superseded dispatches through Orca Orchestration. Recover worker identities
    from live state and initialise missing manifest fields as `references/run-state.md` describes.
@@ -1405,8 +1420,8 @@ Then reconcile the manifest with live state:
 5. Dispatch only unfinished work, using existing task-branch commits as context. Merge only branches
    not yet merged.
 6. Resume plan critique from recorded input/output digests and consecutive round numbers. Complete
-   any pending material revision's critique before approval. In Phases 6 through 8, retain the
-   recorded round and fix-wave counts.
+   any pending material revision's critique before approval. Preserve all recorded round and
+   fix-wave counts, including each original task's integration allowance.
 7. Check document and asset digests against both approval receipts before assigning more build or
    fix work. Missing or stale approval returns to the relevant human gate. Follow the legacy
    migration rules in `references/run-state.md`; never infer approval from an old opt-out flag.

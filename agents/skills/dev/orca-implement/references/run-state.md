@@ -36,10 +36,11 @@ outcome.
 | `awaiting_input` | The run is paused for a human decision recorded in `decisions` |
 | `ready_for_pr` | Delivery snapshot prepared for a draft or ready PR. Verify publication separately |
 | `pr` | Legacy terminal status for an open PR |
-| `failed` | Setup failed, or no build task merged |
+| `no_change` | Approved outcome verified, no branch changes to deliver. Local record only |
+| `failed` | Setup failed or there is nothing to deliver and the outcome is unmet or unverified |
 | `blocked` | The human rejected the brief or cancelled the run |
 
-`pr`, `failed` and `blocked` are terminal. Resume `awaiting_input` at the outstanding
+`pr`, `no_change`, `failed` and `blocked` are terminal. Resume `awaiting_input` at the outstanding
 decision. Resume `ready_for_pr` only to reconcile delivery and complete outstanding publication.
 
 Do not use `shipped`. The pipeline does not observe merge or deployment.
@@ -88,12 +89,12 @@ Build and fix tasks use:
 
 | Status | Meaning |
 |---|---|
-| `pending` | Registered, but at least one dependency is not merged |
-| `ready` | Every dependency is merged and the task can dispatch |
+| `pending` | Waiting for a dependency to pass verification and finalisation |
+| `ready` | Every dependency is `merged` or `no_change` |
 | `dispatched` | An active dispatch owns the task |
 | `completed` | The active attempt reported success with its required report; verification is pending |
 | `merged` | Verification passed and the task branch merged |
-| `no_change` | Simplification verified that no edit was needed. No merge commit |
+| `no_change` | The coordinator verified the intended outcome at the integrated HEAD without a merge |
 | `failed` | The task cannot continue |
 
 Allowed transitions:
@@ -103,7 +104,7 @@ pending -> ready
 ready -> dispatched
 dispatched -> completed
 completed -> merged
-completed -> no_change   simplification only
+completed -> no_change
 completed -> dispatched  follow-up fix cycle
 dispatched -> ready      confirmed recovery before reassignment
 pending -> failed        dependency failed
@@ -114,8 +115,7 @@ completed -> failed
 
 `merged`, `no_change` and `failed` are terminal task states.
 
-A dependant becomes `ready` only when every dependency is `merged` in the manifest. Orca's completed
-status alone is not enough.
+Use the manifest for readiness. Orca may complete a Task before the coordinator verifies its outcome.
 
 A replacement can change the active task, dispatch, and worker identities while the pipeline task
 remains `dispatched`. Preserve the original pipeline identity and dependency edges.
@@ -140,7 +140,7 @@ Phase 0 creates the manifest with these top-level fields:
 
 ```json
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "run_name": "<RUN>",
   "orca_run_id": "<ORCA_RUN_ID>",
   "source": "<NORMALISED_SOURCE>",
@@ -210,6 +210,8 @@ Phase 0 creates the manifest with these top-level fields:
     "status": "pending",
     "reason": null,
     "dispatch_status": "pending",
+    "verdict": null,
+    "output_dir": null,
     "head": null,
     "task_id": null,
     "active_task_id": null,
@@ -227,6 +229,7 @@ Phase 0 creates the manifest with these top-level fields:
     "accepted_findings": {"critical": 0, "high": 0, "medium": 0}
   },
   "resources": {
+    "browser_pages": [],
     "terminals": [
       {
         "handle": "<HANDLE_RETURNED_BY_WORKTREE_CREATE>",
@@ -250,7 +253,8 @@ Phase 0 creates the manifest with these top-level fields:
     "status": "pending",
     "remaining_dispatch_ids": [],
     "remaining_terminal_handles": [],
-    "remaining_worktree_ids": []
+    "remaining_worktree_ids": [],
+    "remaining_browser_ids": []
   }
 }
 ```
@@ -279,6 +283,7 @@ Each entry in `tasks` contains:
   "worktree_path": null,
   "branch": null,
   "starting_commit": null,
+  "output_dir": null,
   "merge_commit": null,
   "terminal_handle": null,
   "terminal_title": null,
@@ -289,13 +294,16 @@ Each entry in `tasks` contains:
   "worker_attempt": 1,
   "verify_fix_cycles": 0,
   "resolve_verify_cycles": 0,
+  "integration_fix_waves": 0,
+  "integration_root_task_id": null,
   "agent_task_path": null,
   "report_path": null,
   "status": "ready"
 }
 ```
 
-A task with no dependencies starts `ready`. A task with unmerged dependencies starts `pending`.
+A task starts `ready` when it has no dependencies or all its dependencies are `merged` or `no_change`.
+Otherwise it starts `pending`.
 
 Keep `task_id`, `dependency_task_ids`, and membership in `build_owned_task_ids` stable for the
 pipeline task. Record the current Orca Task in `active_task_id`. Retain every different Task id
@@ -319,7 +327,12 @@ counts cycles for the current attempt. When moving from attempt 1 to 2, reset `v
 to 0. Save both values before starting the replacement. Resuming an attempt preserves both values.
 
 Increment `resolve_verify_cycles` on the original task for each conflict-resolution task registered
-for it.
+for it. Count integration failures separately. Each integration fix references the original
+pipeline task in `integration_root_task_id`. Charge each wave once to that task's
+`integration_fix_waves`, including nested fixes. Preserve this count on retry and resume.
+
+Record the worker's assigned directory in `output_dir` and the collected report's canonical
+path in `report_path` for both builders and QA.
 
 Fill resource, routing, dispatch, and artifact fields when those values become known. Never derive
 them later from names. Set `merge_commit` only for merged tasks. Leave it null for `no_change`.
@@ -409,6 +422,12 @@ Require current brief and plan receipts before dispatching build or fix work. Re
 resume and before continuing after a revision. Any changed document or referenced asset needs
 renewed human approval. Only material changes require another critic round, as Phase 3 defines.
 
+## Reviewer reports
+
+For plan, code and security panels, store only the accepted report path for each distinct
+reviewer in the corresponding reports array. Each reviewer has a stable path per round.
+Exclude superseded reports. Record missing roles in `missing_lenses` after retries.
+
 ## Plan-review record
 
 Each entry in `plan_review.rounds` contains:
@@ -471,8 +490,8 @@ actually reviewed. Do not relabel old results as proof of a newer revision. Summ
 between approved, delivered, reviewed, and verified revisions in the final human review.
 
 `run_page.title`, `goal`, `outcome`, and `constraints` supply status-page display data independently
-of document layout. Set title, goal, and the human-readable constraint list when approving the brief.
-Keep goal and outcome under 512 characters. Set outcome at delivery readiness or abort to explain what the change
+of document layout. Set title, goal and the human-readable constraint list when approving the brief.
+Keep goal and outcome under 512 characters. Set outcome at delivery readiness, local completion or abort to explain what the change
 delivers or what failed. The status page is not an approval interface.
 
 `browser_verification.policy` accepts `pending`, `run`, or `not_needed`. Set it in Phase 6.
@@ -546,13 +565,18 @@ Set `completed` only after report collection, triage, accepted fixes, and requir
 finish.
 
 Use `not_verified` when the worker fails or the required report is missing. Record the exact reason.
-A completed assignment can still report `INCOMPLETE`. Preserve its verdict and gaps in the
+Set `qa.verdict` from the accepted report (`PASS`, `NEEDS WORK`, `FAIL` or `INCOMPLETE`).
+Keep it separate from dispatch and triage status. Preserve the verdict and gaps in the
 QA review and assess their materiality in Phase 9.
 
 ## Resource records
 
 Worker resources are tracked by the active and superseded dispatch ids in build, phase, and QA
 records. Use Orca Orchestration to inspect their live state and release or retain them.
+
+For each run-owned browser page, append its `worktree_id`, `browserPageId`, run-owned
+`profile_id` (null for a borrowed profile) and status to `resources.browser_pages`.
+Track open and closed pages and profile cleanup, including after an interrupted worker.
 
 Each terminal resource contains:
 
@@ -604,11 +628,12 @@ is confirmed safe. Retain any whose worker state or ownership is unresolved and 
 - `partial`.
 
 Set `complete` only when Orca Orchestration confirms no removable run-owned worker resources remain,
-every separately recorded run-owned terminal is closed, and every removable worktree is gone. The
-retained integration worktree does not make cleanup partial.
+separately recorded terminals, browser pages and temporary profiles are released, and every
+removable worktree is gone. The retained integration worktree does not make cleanup partial.
 
 Record unresolved worker attempts in `remaining_dispatch_ids`, separate terminals in
-`remaining_terminal_handles`, and retained task or QA worktrees in `remaining_worktree_ids`.
+`remaining_terminal_handles`, browser page or profile ids in `remaining_browser_ids`, and
+retained task or QA worktrees in `remaining_worktree_ids`.
 Retention or an unknown release result never means a resource closed.
 
 ## Decision record
@@ -656,11 +681,19 @@ For older active runs recover `start_sha` from original worktree creation or run
 When the run started from the target, the pinned `base_sha` suffices. If inherited work cannot
 be distinguished, resolve that uncertainty before run-only scope decisions. Preserve existing
 history. Check for previously tracked local files before relying on ignore rules. Do not
-publish private history or rewrite existing commits. Set `schema_version` to 4 after reconciliation.
+publish private history or rewrite existing commits.
+
+For pre-v5 runs, keep existing assignments and collect their reports at the paths originally
+given. Use dedicated output directories for new workers. Initialise missing browser lists
+as empty and recover QA verdicts from existing reports when available. Reconstruct integration
+waves from task history where possible, separating them from Phase 6 without resetting
+consumed attempts. Set `schema_version` to 5 after reconciliation.
 
 ## PR state
 
-Enter Phase 9 with `phase=pr` and `status=active`. Leave `pr_draft` null until the coordinator
+Enter Phase 9 with `phase=pr` and `status=active`. For a verified `no_change` run, leave
+`pr_draft` null, record the outcome and finish locally without a delivery snapshot.
+For a branch with changes, leave `pr_draft` null until the coordinator
 assesses the final evidence, then record the boolean decision and explain it in `summary.md`.
 After cleanup and before the artefact commit set `status=ready_for_pr`. This committed snapshot
 describes readiness for publication. It makes no claim about the outcome on GitHub.

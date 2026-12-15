@@ -24,7 +24,7 @@ Identical regardless of coordinator.
 | Scouts                        | Codex `gpt-6-luna`                                                                                                      | `high`                  | —                                                                                  | read-only; Orca terminals in `<WT>`; one report per lens                                                                                                                                                     |
 | Plan fact check               | Codex `gpt-6.2-sol`                                                                                                     | `medium`                | —                                                                                  | read-only; Orca terminal in `<WT>`; verifies checkable plan claims only; runs before critique and for changed claims after revisions                                                                         |
 | Acceptance check              | Codex `gpt-6.2-sol`                                                                                                     | `high`                  | `Claude opus` at `high`                                                            | read-only; Orca terminal in `<WT>`; verifies each acceptance criterion against the integrated HEAD; one report per pass                                                                                      |
-| Browser verification          | Codex `gpt-6.2-sol`                                                                                                     | `medium`                | —                                                                                  | Orca terminal in `<WT>`; boot with `-c 'service_tier="fast"'`; Phase 7 round 1 and scoped reruns; mapped browser skill (`references/skill-map.md`), headless                                                 |
+| Browser verification          | Codex `gpt-6.2-sol`                                                                                                     | `medium`                | —                                                                                  | Orca terminal in `<WT>`; boot with `-c 'service_tier="fast"'`; Phase 7 round 1 and scoped reruns; visible Orca browser pane                                                                                  |
 | Planner, `low`/`medium` tier  | Claude `opus`                                                                                                           | `high`                  | coordinator drafts the plan                                                        | single planner; a complete plan from the brief; writes only its own draft file                                                                                                                               |
 | Planners, `high`/`xhigh` tier | Claude `opus` + Codex `gpt-6.2-sol`                                                                                     | `high` all              | continue with the surviving planner                                                | independent complete plans from the brief; each writes only its own draft file                                                                                                                               |
 | Plan critics                  | Claude `fable` + Codex `gpt-6.2-astra`                                                                                  | `high` all              | continue with the surviving critic                                                 | both each round; repeat after material plan changes per Phase 3; critique adversarially; read-only by instruction                                                                                            |
@@ -121,10 +121,14 @@ Orca Orchestration before launching a replacement.
   profiles. The outer nono sandbox controls network and filesystem access.
 - Codex's sandbox cannot nest inside nono. Pass `--sandbox danger-full-access` to each Codex worker
   command. Do not set it in machine configuration.
-- Workers in `<WT>` use the aliases. Workers in task or QA worktrees write to `<RUNDIR>` in the
-  integration worktree, which the aliases do not grant, so boot them with `nono run` and
-  `--allow "<RUNDIR>"`. For Codex, `--add-dir` only tells Codex the directory exists. The nono grant
-  enforces access.
+- Workers in `<WT>` use the aliases. For each builder or QA assignment, create a dedicated
+  `<OUTPUT_DIR>` under `<RUNDIR>/scratch/outputs/` before launch. Record the path as `output_dir`
+  on the task or QA record. Give the worker the absolute path and create its QA screenshot
+  subdirectory when applicable. Collect only that assignment's outputs, preserving prior reports
+  before replacement. Use a fresh directory for a replacement worker.
+- Request read access to the shared run directory and write access to the assigned output
+  directory. These grants cannot narrow broader permissions in the chosen nono profile.
+  Codex's `--add-dir` does not enforce the filesystem boundary.
 
 **Claude in `<WT>`** (planner, critic, reviewer, acceptance check):
 
@@ -135,7 +139,8 @@ nclaude --model <opus|fable> --effort <effort> --permission-mode bypassPermissio
 **Claude in a task or QA worktree** (builder, fix, QA):
 
 ```bash
-nono run --profile my-claude --allow-cwd --allow-gpu --allow "<RUNDIR>" -- \
+nono run --profile my-claude --allow-cwd --allow-gpu \
+  --read "<RUNDIR>" --allow "<OUTPUT_DIR>" -- \
   claude --model <opus|fable> --effort <effort> --permission-mode bypassPermissions
 ```
 
@@ -150,8 +155,9 @@ ncodex --model <gpt-6-luna|gpt-6.2-astra|gpt-6.2-sol> -c 'model_reasoning_effort
 **Codex in a task or QA worktree** (builder, fix, QA):
 
 ```bash
-nono run --profile my-codex --allow-cwd --allow-gpu --allow "<RUNDIR>" -- \
+nono run --profile my-codex --allow-cwd --allow-gpu \
+  --read "<RUNDIR>" --allow "<OUTPUT_DIR>" -- \
   codex --model <gpt-6.2-astra|gpt-6.2-sol> -c 'model_reasoning_effort="<effort>"' \
-  --sandbox danger-full-access --add-dir "<RUNDIR>" --ask-for-approval never
+  --sandbox danger-full-access --add-dir "<OUTPUT_DIR>" --ask-for-approval never
 ```
 
